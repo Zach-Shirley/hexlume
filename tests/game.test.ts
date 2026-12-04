@@ -120,8 +120,33 @@ describe('bots', () => {
   }, 120000);
 });
 
+describe('teams', () => {
+  it("teammates can't cut, bump or rob each other", () => {
+    const g = new Game({ radius: 16, seed: 9, player: { name: 'You', hue: 0, team: 0 }, bots: [{ name: 'Ally', hue: 10, personality: 'timid', team: 0 }, { name: 'Foe', hue: 200, personality: 'timid', team: 1 }], respawn: false });
+    const you = g.you!, ally = g.players[1], foe = g.players[2];
+    const c = index(g.g, 2, 2);
+    g.trailOf[c] = ally.id; ally.trail.push(c);
+    you.x = g.g.cx[c]; you.y = g.g.cy[c]; you.cell = c; g.enter(you, c);
+    expect(ally.alive).toBe(true);
+    g.trailOf[c] = foe.id; foe.trail = [c];
+    you.x = g.g.cx[c]; you.y = g.g.cy[c]; you.cell = c; g.enter(you, c);
+    expect(foe.alive).toBe(false);
+    // An ally's cell inside your loop stays theirs.
+    for (const x of g.g.cells) g.setOwner(x, -1);
+    const centre = index(g.g, 0, 0);
+    g.setOwner(centre, ally.id);
+    const ring = disk(g.g, centre, 1).filter(x => x !== centre);
+    g.setOwner(ring[0], you.id);
+    for (const x of ring.slice(1)) { g.trailOf[x] = you.id; you.trail.push(x); }
+    g.capture(you);
+    expect(g.owner[centre]).toBe(ally.id);
+    expect(ally.alive).toBe(true);
+    expect(g.teamPct(0)).toBeGreaterThan(0);
+  });
+});
+
 describe('maps', () => {
-  const ids = ['hive', 'crater', 'petals', 'rift'] as const;
+  const ids = ['hive', 'crater', 'petals', 'rift', 'atoll', 'comb'] as const;
   it.each(ids)('%s is one connected piece with room to spawn', id => {
     const g = makeGrid(31, id);
     const seen = new Set([g.cells[0]]); const stack = [g.cells[0]];

@@ -16,13 +16,15 @@ export interface Grid {
 
 export const DIRS: [number, number][] = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
 
-export type MapId = 'hive' | 'crater' | 'petals' | 'rift';
+export type MapId = 'hive' | 'crater' | 'petals' | 'rift' | 'atoll' | 'comb';
 
 export const MAPS: Record<MapId, { name: string; blurb: string }> = {
   hive: { name: 'Hive', blurb: 'One big open hex' },
   crater: { name: 'Crater', blurb: 'A hole in the middle' },
   petals: { name: 'Petals', blurb: 'Six pits to loop around' },
   rift: { name: 'Rift', blurb: 'Two halves, three bridges' },
+  atoll: { name: 'Atoll', blurb: 'A ring, an island, three causeways' },
+  comb: { name: 'Comb', blurb: 'Lots of little pits' },
 };
 
 /** Which cells of the big hexagon a map keeps. */
@@ -34,6 +36,24 @@ function keep(map: MapId, R: number, q: number, r: number): boolean {
     for (let k = 0; k < 6; k++) {
       const a = Math.PI / 6 + (k * Math.PI) / 3, px = Math.cos(a) * R * 0.95, py = Math.sin(a) * R * 0.95;
       if (Math.hypot(x - px, y - py) < R * 0.2) return false;
+    }
+    return true;
+  }
+  if (map === 'atoll') {
+    if (d >= Math.round(R * 0.62) || d <= Math.round(R * 0.2)) return true;
+    const a = Math.atan2(y, x);
+    return [Math.PI / 2, Math.PI / 2 + (2 * Math.PI) / 3, Math.PI / 2 - (2 * Math.PI) / 3].some(c => {
+      const da = Math.atan2(Math.sin(a - c), Math.cos(a - c));
+      return Math.abs(Math.hypot(x, y) * Math.sin(da)) < 1.8 && Math.abs(da) < Math.PI / 2;
+    });
+  }
+  if (map === 'comb') {
+    const sp = R * 0.42, rx = SQRT3 * sp, ry = 1.5 * sp; // pits on a wide hex lattice
+    for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) {
+      const px = (i + (j & 1) * 0.5) * rx * 0.58, py = j * ry * 0.67;
+      const pd = Math.hypot(px, py);
+      if (pd < 4 || pd > R * 1.3) continue;
+      if (Math.hypot(x - px, y - py) < 2.7) return false;
     }
     return true;
   }

@@ -60,7 +60,7 @@ function threat(game: Game, p: Player): number {
   let best = Infinity;
   const g = game.g;
   for (const o of game.players) {
-    if (o === p || !o.alive) continue;
+    if (o === p || !o.alive || game.ally(o, p)) continue;
     let d = Math.hypot(o.x - p.x, o.y - p.y);
     for (let i = 0; i < p.trail.length; i += 2) {
       const c = p.trail[i];
@@ -74,7 +74,7 @@ function threat(game: Game, p: Player): number {
 function findPrey(game: Game, p: Player, range: number): number {
   const g = game.g; let best = -1, bd = range;
   for (const o of game.players) {
-    if (o === p || !o.alive || o.trail.length < 3) continue;
+    if (o === p || !o.alive || o.trail.length < 3 || game.ally(o, p)) continue;
     if (!o.isBot && (game.time - o.bornAt < (game.opts.youGrace ?? 8) || game.rng() > (game.opts.huntYou ?? 1))) continue;
     for (const c of o.trail) {
       const d = Math.hypot(g.cx[c] - p.x, g.cy[c] - p.y);
@@ -172,7 +172,7 @@ function openness(game: Game, p: Player, h: number, len: number): number {
     if (c < 0) { score -= 6; break; }
     const o = game.owner[c];
     if (o !== p.id) score += o >= 0 ? 1.4 : 1;
-    for (const e of game.players) if (e !== p && e.alive && Math.hypot(e.x - x, e.y - y) < 4) score -= 2.5;
+    for (const e of game.players) if (e !== p && e.alive && !game.ally(e, p) && Math.hypot(e.x - x, e.y - y) < 4) score -= 2.5;
   }
   return score;
 }
@@ -182,7 +182,7 @@ function safeHome(game: Game, p: Player): number {
   const g = game.g;
   let foe: Player | null = null, fd = Infinity;
   for (const e of game.players) {
-    if (e === p || !e.alive) continue;
+    if (e === p || !e.alive || game.ally(e, p)) continue;
     const d = Math.hypot(e.x - p.x, e.y - p.y);
     if (d < fd) { fd = d; foe = e; }
   }

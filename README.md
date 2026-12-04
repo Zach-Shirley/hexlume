@@ -23,15 +23,18 @@ Hex Territory.io is a territory game on a glowing hex field. You're an orb of li
 - **Modes:**
   - **Endless:** one life, go as big as you can.
   - **Blitz:** a 3-minute round where you respawn after popping. The most land at the buzzer wins.
+  - **Teams:** 3 minutes, three colour teams, you plus bots against bots. Teammates can't cut, bump or rob each other, and the team with the most land wins.
 - **Maps:**
   - **Hive:** one big open hex.
   - **Crater:** a pit in the middle.
   - **Petals:** six pits.
   - **Rift:** two halves joined by three bridges.
+  - **Atoll:** a ring, a central island and three causeways.
+  - **Comb:** lots of little pits.
   - Pits count as enclosable: loop around one and you claim the land around it.
 - **Orb styles:** Glow and Halo are free. Star unlocks at 8% of the map, Gem at 15%, and Orbit at 25% or a Blitz win.
 - A red pulse at the screen edge warns you when a rival is close to your trail.
-- Each arena and mode saves your best share of the map on your device.
+- Each arena and mode saves your best share of the map on your device. **Records** keeps your 10 best games, with name, arena, mode, map and date.
 
 ## The bots
 
@@ -71,7 +74,7 @@ Vite and TypeScript, drawn on a 2D canvas, with no runtime dependencies.
 
 ## Verification
 
-- `npm test` (13 tests):
+- `npm test` (16 tests):
   - hex grid round-trips;
   - a loop captures its trail and the inside;
   - trails aren't land until the loop closes;
@@ -79,7 +82,8 @@ Vite and TypeScript, drawn on a 2D canvas, with no runtime dependencies.
   - cutting a rival frees their land;
   - swallowing;
   - the spawn shield;
-  - every map is one connected piece with room to spawn;
+  - every map (all six) is one connected piece with room to spawn;
+  - teammates can't cut or rob each other;
   - a loop around the Crater pit claims the ring;
   - a 12-bot arena running 4 minutes with land counts that stay consistent.
 - `scripts/sim.ts` is a bot balance probe. Bots live about 30 to 60 seconds on average, and reckless bots live less.

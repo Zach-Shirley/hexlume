@@ -15,6 +15,7 @@ export interface Player {
   hue: number;
   skin: number; // orb style, see SKINS in render.ts
   isBot: boolean;
+  team: number; // -1 = free-for-all
   alive: boolean;
   x: number; y: number;
   heading: number;
@@ -36,13 +37,13 @@ export type GameEvent =
   | { type: 'kill'; killer: number; victim: number; cause: Cause }
   | { type: 'death'; id: number; cells: number[]; x: number; y: number };
 
-export interface BotSpec { name: string; hue: number; personality: Personality }
+export interface BotSpec { name: string; hue: number; personality: Personality; team?: number }
 
 export interface GameOptions {
   radius?: number;
   map?: MapId;
   seed?: number;
-  player?: { name: string; hue: number; skin?: number } | null;
+  player?: { name: string; hue: number; skin?: number; team?: number } | null;
   bots: BotSpec[];
   botSpeed?: number;
   botThink?: number; // seconds between bot decisions
@@ -84,20 +85,23 @@ export class Game {
     this.trailOf = new Int16Array(this.g.size).fill(-1);
     this.rng = mulberry32(opts.seed ?? (Math.random() * 2 ** 32) >>> 0);
     if (opts.player) {
-      this.you = this.addPlayer(opts.player.name, opts.player.hue, false, null);
+      this.you = this.addPlayer(opts.player.name, opts.player.hue, false, null, opts.player.team ?? -1);
     }
-    for (const b of opts.bots) this.addPlayer(b.name, b.hue, true, b.personality);
+    for (const b of opts.bots) this.addPlayer(b.name, b.hue, true, b.personality, b.team ?? -1);
   }
 
   /** A freshly spawned human's trail is safe for a few seconds. */
+  /** Teammates can't hurt or rob each other. */
+  ally(a: Player, b: Player) { return a !== b && a.team >= 0 && a.team === b.team; }
+
   shielded(p: Player) { return !p.isBot && this.time - p.bornAt < (this.opts.shield ?? 0); }
 
   get total() { return this.g.cells.length; }
   pct(p: Player) { return (p.land / this.total) * 100; }
 
-  addPlayer(name: string, hue: number, isBot: boolean, personality: Personality | null): Player {
+  addPlayer(name: string, hue: number, isBot: boolean, personality: Personality | null, team = -1): Player {
     const p: Player = {
-      id: this.players.length, name, hue, color: hsl(hue), isBot, alive: false,
+      id: this.players.length, name, hue, color: hsl(hue), isBot, team, alive: false,
       skin: isBot ? Math.floor(this.rng() * 5) : this.opts.player?.skin ?? 0,
       x: 0, y: 0, heading: 0, target: null, speedMul: isBot ? this.opts.botSpeed ?? 0.96 : 1,
       cell: -1, trail: [], path: [], land: 0, kills: 0, bestPct: 0, bornAt: 0, respawnAt: 0,
@@ -167,7 +171,8 @@ export class Game {
     if (this.spareNames.length && this.rng() < 0.6) {
       const s = this.spareNames.shift()!;
       this.spareNames.push({ name: p.name, hue: p.hue, personality: p.brain!.personality });
-      p.name = s.name; p.hue = s.hue; p.color = hsl(s.hue);
+      p.name = s.name;
+      if (p.team < 0) { p.hue = s.hue; p.color = hsl(s.hue); } // team bots keep their team colour
       p.brain = makeBrain(s.personality, this.rng);
     }
     p.kills = 0; p.bestPct = 0;
@@ -213,14 +218,14 @@ export class Game {
       if (t === p.id) {
         const pos = p.trail.lastIndexOf(c);
         if (pos < p.trail.length - SAFE_TAIL) { this.kill(p, p, 'self'); return; }
-      } else if (!this.shielded(this.players[t])) {
+      } else if (!this.shielded(this.players[t]) && !this.ally(this.players[t], p)) {
         this.kill(this.players[t], p, 'cut');
       }
     }
     // Two heads in one cell: whoever stands on their own land wins, otherwise the longer trail loses.
     for (const o of this.players) {
       if (o === p || !o.alive || o.cell !== c) continue;
-      if (this.shielded(o) || this.shielded(p)) continue; // the spawn shield covers bumps too
+      if (this.shielded(o) || this.shielded(p) || this.ally(o, p)) continue; // the spawn shield covers bumps too
       if (this.owner[c] === p.id) this.kill(o, p, 'crash');
       else if (this.owner[c] === o.id) { this.kill(p, o, 'crash'); return; }
       else if (o.trail.length > p.trail.length) this.kill(o, p, 'crash');
@@ -242,7 +247,8 @@ export class Game {
     const gained: number[] = [];
     for (const c of p.trail) {
       if (this.trailOf[c] === id) this.trailOf[c] = -1;
-      if (this.owner[c] !== id) { this.setOwner(c, id); gained.push(c); }
+      const was = this.owner[c];
+      if (was !== id && !(was >= 0 && this.ally(this.players[was], p))) { this.setOwner(c, id); gained.push(c); }
     }
     p.trail = []; p.path = [];
     // Flood from outside the map through every cell that isn't ours; whatever stays unreached is enclosed.
@@ -259,10 +265,11 @@ export class Game {
     }
     for (const c of g.cells) {
       if (seen[c] || this.owner[c] === id) continue;
+      if (this.owner[c] >= 0 && this.ally(this.players[this.owner[c]], p)) continue;
       this.setOwner(c, id); gained.push(c);
     }
     this.events.push({ type: 'capture', id, cells: gained });
-    for (const o of this.players) if (o.alive && o !== p && o.land <= 0) this.kill(o, p, 'swallowed');
+    for (const o of this.players) if (o.alive && o !== p && o.land <= 0 && !this.ally(o, p)) this.kill(o, p, 'swallowed');
   }
 
   kill(victim: Player, killer: Player, cause: Cause) {
@@ -277,6 +284,9 @@ export class Game {
     this.events.push({ type: 'kill', killer: killer.id, victim: victim.id, cause });
     this.events.push({ type: 'death', id: victim.id, cells: freed, x: victim.x, y: victim.y });
   }
+
+  /** Share of the map held by a team. */
+  teamPct(team: number) { let n = 0; for (const p of this.players) if (p.team === team) n += p.land; return (n / this.total) * 100; }
 
   /** Living players sorted by land. */
   ranking(): Player[] {

@@ -57,7 +57,10 @@
         </button>
         <button class="btn primary" id="play" type="button">Play</button>
         <div class="row">
-          <button class="btn" id="how-btn" type="button">How to play</button>
+          <button class="btn small" id="how-btn" type="button">How to play</button>
+          <button class="btn small" id="records-btn" type="button">🏆 Records</button>
+        </div>
+        <div class="row">
           <button class="btn small" id="music-btn" type="button" aria-pressed="true">♪ Music</button>
           <button class="btn small" id="sfx-btn" type="button" aria-pressed="true">🔊 Sound</button>
         </div>
@@ -80,9 +83,10 @@
         </div>
         <div class="field">
           <span>Mode</span>
-          <div class="seg two" id="kinds">
-            <button type="button" data-kind="endless">Endless<small>One life, go big</small></button>
-            <button type="button" data-kind="blitz">Blitz<small>3 min, respawns</small></button>
+          <div class="seg" id="kinds">
+            <button type="button" data-kind="endless">Endless<small>One life</small></button>
+            <button type="button" data-kind="blitz">Blitz<small>3 min solo</small></button>
+            <button type="button" data-kind="teams">Teams<small>3 min, 3 teams</small></button>
           </div>
         </div>
         </div>
@@ -101,6 +105,15 @@
       </div>
     </section>
 
+    <section class="overlay" id="records" hidden>
+      <div class="panel">
+        <h2>🏆 Records</h2>
+        <p class="hint">Your 10 best games on this device</p>
+        <ol class="records" id="records-list"></ol>
+        <button class="btn primary" id="records-close" type="button">Back</button>
+      </div>
+    </section>
+
     <section class="overlay" id="how" hidden>
       <div class="panel wide">
         <div class="col">
@@ -112,6 +125,7 @@
           <li><b>Guard your own trail.</b> If anyone touches it, or you cross it yourself, you pop.</li>
           <li>Your score is how much of the map glows in your colour. Climb the board!</li>
           <li><b>New-glow shield:</b> for your first few seconds a dashed ring keeps your trail safe and stops bumps. Use it to grab land fast.</li>
+          <li><b>Teams</b> puts you on one of three colour teams for 3 minutes. Teammates can't cut or rob each other. The team with the most land wins.</li>
           <li><b>Blitz</b> lasts 3 minutes and you come back after popping. Whoever owns the most land at the buzzer wins.</li>
         </ol>
         </div>
@@ -150,7 +164,10 @@
         </div>
         <p class="best" id="o-best"></p>
         <button class="btn primary" id="again" type="button">Play again</button>
-        <button class="btn" id="to-menu" type="button">Menu</button>
+        <div class="row">
+          <button class="btn" id="over-records" type="button">🏆 Records</button>
+          <button class="btn" id="to-menu" type="button">Menu</button>
+        </div>
         <p class="hint">Enter plays again</p>
       </div>
     </section>
