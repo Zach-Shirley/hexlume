@@ -1,5 +1,5 @@
 // Pointy-top axial hex grid laid out as one big hexagon of radius R.
-// Cells are stored in flat arrays of size (2R+1)^2; `valid` marks the cells inside the hexagon.
+// Maps can cut holes in it. Cells are stored in flat arrays of size (2R+1)^2; `valid` marks the cells inside the hexagon.
 export const SQRT3 = Math.sqrt(3);
 
 export interface Grid {
@@ -8,7 +8,7 @@ export interface Grid {
   size: number; // W*W
   valid: Uint8Array;
   cells: number[]; // list of valid indices
-  boundary: number[]; // valid cells on the outer ring
+  boundary: number[]; // valid cells on the outer rim (where the capture flood starts)
   cx: Float32Array; // world x of each cell centre
   cy: Float32Array; // world y
   nbr: Int32Array; // 6 neighbours per cell, -1 when outside
@@ -16,19 +16,49 @@ export interface Grid {
 
 export const DIRS: [number, number][] = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
 
-export function makeGrid(R: number): Grid {
+export type MapId = 'hive' | 'crater' | 'petals' | 'rift';
+
+export const MAPS: Record<MapId, { name: string; blurb: string }> = {
+  hive: { name: 'Hive', blurb: 'One big open hex' },
+  crater: { name: 'Crater', blurb: 'A hole in the middle' },
+  petals: { name: 'Petals', blurb: 'Six pits to loop around' },
+  rift: { name: 'Rift', blurb: 'Two halves, three bridges' },
+};
+
+/** Which cells of the big hexagon a map keeps. */
+function keep(map: MapId, R: number, q: number, r: number): boolean {
+  const x = SQRT3 * (q + r / 2), y = 1.5 * r;
+  const d = Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r));
+  if (map === 'crater') return d >= Math.round(R * 0.22);
+  if (map === 'petals') {
+    for (let k = 0; k < 6; k++) {
+      const a = Math.PI / 6 + (k * Math.PI) / 3, px = Math.cos(a) * R * 0.95, py = Math.sin(a) * R * 0.95;
+      if (Math.hypot(x - px, y - py) < R * 0.2) return false;
+    }
+    return true;
+  }
+  if (map === 'rift') {
+    if (Math.abs(y) > 2.2) return true;
+    const span = R * SQRT3; // three bridges: left, middle, right
+    return [-span * 0.62, 0, span * 0.62].some(bx => Math.abs(x - bx) < 3.2);
+  }
+  return true;
+}
+
+export function makeGrid(R: number, map: MapId = 'hive'): Grid {
   const W = 2 * R + 1, size = W * W;
   const valid = new Uint8Array(size), cx = new Float32Array(size), cy = new Float32Array(size);
   const nbr = new Int32Array(size * 6).fill(-1);
   const cells: number[] = [], boundary: number[] = [];
-  const ok = (q: number, r: number) => Math.abs(q) <= R && Math.abs(r) <= R && Math.abs(q + r) <= R;
+  const ok = (q: number, r: number) => Math.abs(q) <= R && Math.abs(r) <= R && Math.abs(q + r) <= R && keep(map, R, q, r);
   for (let q = -R; q <= R; q++) for (let r = -R; r <= R; r++) {
     if (!ok(q, r)) continue;
     const i = (q + R) * W + (r + R);
     valid[i] = 1; cells.push(i);
     cx[i] = SQRT3 * (q + r / 2); cy[i] = 1.5 * r;
-    if (Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)) === R) boundary.push(i);
     DIRS.forEach(([dq, dr], k) => { if (ok(q + dq, r + dr)) nbr[i * 6 + k] = (q + dq + R) * W + (r + dr + R); });
+    // Cells on the outer rim seed the capture flood. Holes don't, so a loop around a pit claims the land around it.
+    if (Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)) === R) boundary.push(i);
   }
   return { R, W, size, valid, cells, boundary, cx, cy, nbr };
 }
@@ -40,7 +70,8 @@ export function qr(g: Grid, i: number): [number, number] {
 export function index(g: Grid, q: number, r: number): number {
   const R = g.R;
   if (Math.abs(q) > R || Math.abs(r) > R || Math.abs(q + r) > R) return -1;
-  return (q + R) * g.W + (r + R);
+  const i = (q + R) * g.W + (r + R);
+  return g.valid[i] ? i : -1;
 }
 
 /** World position to cell index (-1 when outside the map). */

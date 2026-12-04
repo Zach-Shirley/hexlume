@@ -133,8 +133,15 @@ export function botThink(game: Game, p: Player, dt: number) {
     const [lo, hi] = t.leg;
     const len1 = (lo + game.rng() * (hi - lo)) * 1.6;
     const len2 = (lo + game.rng() * (hi - lo)) * 1.6;
-    b.turnSide = game.rng() < 0.5 ? 1 : -1;
-    b.legs = [{ h: p.heading, len: len1 }, { h: p.heading + b.turnSide * Math.PI / 2, len: len2 }];
+    // Head for open ground (neutral or enemy land, no walls, no nearby rivals), then turn to the roomier side.
+    let h0 = p.heading, best = -Infinity;
+    for (const dh of [0, 0.5, -0.5, 1, -1]) {
+      const sc = openness(game, p, p.heading + dh, len1) - Math.abs(dh) * 1.5 + game.rng();
+      if (sc > best) { best = sc; h0 = p.heading + dh; }
+    }
+    const left = openness(game, p, h0 - Math.PI / 2, len2), right = openness(game, p, h0 + Math.PI / 2, len2);
+    b.turnSide = left === right ? (game.rng() < 0.5 ? 1 : -1) : right > left ? 1 : -1;
+    b.legs = [{ h: h0, len: len1 }, { h: h0 + b.turnSide * Math.PI / 2, len: len2 }];
     b.legDone = 0;
   }
 
@@ -149,10 +156,44 @@ export function botThink(game: Game, p: Player, dt: number) {
     if (threat(game, p) < homeD * t.caution + 3 || p.trail.length > t.maxTrail) b.state = 'return';
   }
   if (b.state === 'return') {
-    const n = nearestOwn(game, p);
-    if (n.c >= 0) b.desired = Math.atan2(g.cy[n.c] - p.y, g.cx[n.c] - p.x);
+    const c = safeHome(game, p);
+    if (c >= 0) b.desired = Math.atan2(g.cy[c] - p.y, g.cx[c] - p.x);
   }
   p.target = steer(game, p, b.desired);
+}
+
+/** How good it looks to head along `h` for about `len` units: open land is good, walls and rivals are bad. */
+function openness(game: Game, p: Player, h: number, len: number): number {
+  const g = game.g; let score = 0;
+  const steps = Math.max(2, Math.round(len / 2));
+  for (let s = 1; s <= steps; s++) {
+    const x = p.x + Math.cos(h) * s * 2, y = p.y + Math.sin(h) * s * 2;
+    const c = cellAt(g, x, y);
+    if (c < 0) { score -= 6; break; }
+    const o = game.owner[c];
+    if (o !== p.id) score += o >= 0 ? 1.4 : 1;
+    for (const e of game.players) if (e !== p && e.alive && Math.hypot(e.x - x, e.y - y) < 4) score -= 2.5;
+  }
+  return score;
+}
+
+/** Our own cell to run home to: close to us, and not close to the nearest rival. */
+function safeHome(game: Game, p: Player): number {
+  const g = game.g;
+  let foe: Player | null = null, fd = Infinity;
+  for (const e of game.players) {
+    if (e === p || !e.alive) continue;
+    const d = Math.hypot(e.x - p.x, e.y - p.y);
+    if (d < fd) { fd = d; foe = e; }
+  }
+  let best = -1, bs = Infinity;
+  for (const c of g.cells) {
+    if (game.owner[c] !== p.id) continue;
+    let s = Math.hypot(g.cx[c] - p.x, g.cy[c] - p.y);
+    if (foe && fd < 10) s += Math.max(0, 6 - Math.hypot(g.cx[c] - foe.x, g.cy[c] - foe.y)) * 0.8;
+    if (s < bs) { bs = s; best = c; }
+  }
+  return best;
 }
 
 /** Pick the heading closest to `want` that doesn't run into a wall or our own trail. */

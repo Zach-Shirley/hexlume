@@ -11,6 +11,8 @@ export class Renderer {
   particles: Particle[] = [];
   flash: Float32Array;
   shake = 0;
+  waves: { x: number; y: number; r: number; hue: number; t: number }[] = [];
+  danger = 0; // 0..1, red edge pulse when a rival is near your trail
   mini: HTMLCanvasElement; miniCtx: CanvasRenderingContext2D; miniAt = -1;
   hex: Path2D;
   prev = new Map<number, [number, number]>();
@@ -54,9 +56,10 @@ export class Renderer {
     if (this.particles.length > 900) this.particles.splice(0, this.particles.length - 900);
   }
 
-  onCapture(cells: number[], hue: number, now: number) {
+  onCapture(cells: number[], hue: number, now: number, x?: number, y?: number) {
     const g = this.game.g;
     for (const c of cells) this.flash[c] = now;
+    if (x !== undefined && y !== undefined && cells.length > 4) this.waves.push({ x, y: y!, r: Math.min(14, 2 + Math.sqrt(cells.length) * 1.1), hue, t: now });
     const n = Math.min(cells.length, 40);
     for (let i = 0; i < n; i++) {
       const c = cells[Math.floor(Math.random() * cells.length)];
@@ -97,16 +100,17 @@ export class Renderer {
       vis.push(c);
     }
 
-    // World edge glow
-    ctx.save();
-    ctx.beginPath();
-    const RR = (g.R + 0.75) * SQRT3;
-    for (let k = 0; k < 6; k++) { const a = (k * Math.PI) / 3; const x = Math.cos(a) * RR, y = Math.sin(a) * RR; k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
-    ctx.closePath();
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = 'rgba(255,60,90,0.12)'; ctx.lineWidth = 1.6; ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,90,120,0.55)'; ctx.lineWidth = 0.14; ctx.stroke();
-    ctx.restore();
+    // World edge glow: every side of a cell that faces the void (outer rim or a pit)
+    const voidEdge = new Path2D();
+    for (const c of vis) for (let k = 0; k < 6; k++) {
+      if (g.nbr[c * 6 + k] >= 0) continue;
+      const a = dirAngle(k), c1 = a - Math.PI / 6, c2 = a + Math.PI / 6;
+      voidEdge.moveTo(g.cx[c] + Math.cos(c1) * 1.08, g.cy[c] + Math.sin(c1) * 1.08);
+      voidEdge.lineTo(g.cx[c] + Math.cos(c2) * 1.08, g.cy[c] + Math.sin(c2) * 1.08);
+    }
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(255,60,90,0.13)'; ctx.lineWidth = 1.2; ctx.stroke(voidEdge);
+    ctx.strokeStyle = 'rgba(255,90,120,0.6)'; ctx.lineWidth = 0.14; ctx.stroke(voidEdge);
 
     // Neutral cells
     ctx.fillStyle = 'rgba(160,140,210,0.055)';
@@ -171,6 +175,14 @@ export class Renderer {
       ctx.strokeStyle = `hsl(${p.hue} 100% 75%)`; ctx.lineWidth = 0.18; ctx.stroke(path);
     }
 
+    // Capture shockwaves
+    for (let i = this.waves.length - 1; i >= 0; i--) {
+      const w = this.waves[i]; const t = (now - w.t) / 0.7;
+      if (t >= 1 || t < 0) { this.waves.splice(i, 1); continue; }
+      ctx.strokeStyle = `hsla(${w.hue} 100% 75% / ${(1 - t) * 0.8})`; ctx.lineWidth = 0.25 * (1 - t) + 0.05;
+      ctx.beginPath(); ctx.arc(w.x, w.y, 1 + t * w.r, 0, Math.PI * 2); ctx.stroke();
+    }
+
     // Particles
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const q = this.particles[i];
@@ -191,9 +203,7 @@ export class Renderer {
       const glow = ctx.createRadialGradient(x, y, 0, x, y, r * 2.4);
       glow.addColorStop(0, `hsla(${p.hue} 100% 65% / 0.55)`); glow.addColorStop(1, `hsla(${p.hue} 100% 50% / 0)`);
       ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(x, y, r * 2.4, 0, Math.PI * 2); ctx.fill();
-      const body = ctx.createRadialGradient(x - r * 0.3, y - r * 0.35, r * 0.1, x, y, r);
-      body.addColorStop(0, `hsl(${p.hue} 100% 92%)`); body.addColorStop(0.45, `hsl(${p.hue} 95% 62%)`); body.addColorStop(1, `hsl(${p.hue} 80% 38%)`);
-      ctx.fillStyle = body; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      drawOrb(ctx, p.skin, p.hue, x, y, r, now, p.heading);
       // Heading chevron
       const hx = x + Math.cos(p.heading) * r * 1.45, hy = y + Math.sin(p.heading) * r * 1.45;
       ctx.fillStyle = `hsl(${p.hue} 100% 88%)`;
@@ -233,6 +243,12 @@ export class Renderer {
     const vg = ctx.createRadialGradient(this.w / 2, this.h / 2, Math.min(this.w, this.h) * 0.35, this.w / 2, this.h / 2, Math.max(this.w, this.h) * 0.75);
     vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.6)');
     ctx.fillStyle = vg; ctx.fillRect(0, 0, this.w, this.h);
+    if (this.danger > 0.01) {
+      const a = this.danger * (0.35 + 0.25 * Math.sin(now * 14));
+      const dg = ctx.createRadialGradient(this.w / 2, this.h / 2, Math.min(this.w, this.h) * 0.3, this.w / 2, this.h / 2, Math.max(this.w, this.h) * 0.72);
+      dg.addColorStop(0, 'rgba(255,30,60,0)'); dg.addColorStop(1, `rgba(255,30,60,${a})`);
+      ctx.fillStyle = dg; ctx.fillRect(0, 0, this.w, this.h);
+    }
   }
 
   bornSeen = new Map<number, number>();
@@ -253,6 +269,8 @@ export class Renderer {
       const m = this.miniCtx, W = this.mini.width;
       m.clearRect(0, 0, W, W);
       const k = W / ((g.R + 1) * SQRT3 * 2);
+      m.fillStyle = 'rgba(170,150,220,0.14)';
+      for (const c of g.cells) m.fillRect(W / 2 + g.cx[c] * k - 1.3, W / 2 + g.cy[c] * k - 1.3, 2.6, 2.6);
       for (const c of g.cells) {
         const o = game.owner[c], t = game.trailOf[c];
         if (o < 0 && t < 0) continue;
@@ -285,4 +303,52 @@ export class Renderer {
 function dirAngle(k: number): number {
   // DIRS: [1,0] E, [1,-1] NE, [0,-1] NW, [-1,0] W, [-1,1] SW, [0,1] SE
   return [0, -Math.PI / 3, -2 * Math.PI / 3, Math.PI, 2 * Math.PI / 3, Math.PI / 3][k];
+}
+
+export const SKINS = [
+  { name: 'Glow', unlock: 0 },
+  { name: 'Halo', unlock: 0 },
+  { name: 'Star', unlock: 8 },
+  { name: 'Gem', unlock: 15 },
+  { name: 'Orbit', unlock: 25 },
+];
+
+/** Draw an orb body in one of the skin styles. */
+export function drawOrb(ctx: CanvasRenderingContext2D, skin: number, hue: number, x: number, y: number, r: number, now: number, heading = 0) {
+  const body = ctx.createRadialGradient(x - r * 0.3, y - r * 0.35, r * 0.1, x, y, r);
+  body.addColorStop(0, `hsl(${hue} 100% 92%)`); body.addColorStop(0.45, `hsl(${hue} 95% 62%)`); body.addColorStop(1, `hsl(${hue} 80% 38%)`);
+  if (skin === 1) { // Halo: dark core, bright rim
+    ctx.fillStyle = `hsl(${hue} 60% 14%)`; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = `hsl(${hue} 100% 72%)`; ctx.lineWidth = r * 0.32; ctx.beginPath(); ctx.arc(x, y, r * 0.8, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = `hsl(${hue} 100% 92%)`; ctx.beginPath(); ctx.arc(x, y, r * 0.22, 0, Math.PI * 2); ctx.fill();
+    return;
+  }
+  if (skin === 2) { // Star: a spinning five-point star
+    ctx.fillStyle = body; ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = now * 1.5 + (i * Math.PI) / 5 - Math.PI / 2, rr = i % 2 ? r * 0.55 : r * 1.15;
+      i ? ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr) : ctx.moveTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+    }
+    ctx.closePath(); ctx.fill();
+    return;
+  }
+  if (skin === 3) { // Gem: faceted hexagon that faces where it's going
+    const pts: [number, number][] = [];
+    for (let k = 0; k < 6; k++) { const a = heading + (k * Math.PI) / 3; pts.push([x + Math.cos(a) * r * 1.08, y + Math.sin(a) * r * 1.08]); }
+    for (let k = 0; k < 6; k++) {
+      const [ax, ay] = pts[k], [bx, by] = pts[(k + 1) % 6];
+      ctx.fillStyle = `hsl(${hue} 90% ${42 + ((k * 37) % 5) * 9}%)`;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(ax, ay); ctx.lineTo(bx, by); ctx.closePath(); ctx.fill();
+    }
+    ctx.fillStyle = `hsla(${hue} 100% 95% / 0.8)`; ctx.beginPath(); ctx.arc(x - r * 0.25, y - r * 0.3, r * 0.18, 0, Math.PI * 2); ctx.fill();
+    return;
+  }
+  ctx.fillStyle = body; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  if (skin === 4) { // Orbit: two little moons
+    for (let k = 0; k < 2; k++) {
+      const a = now * 3 + k * Math.PI;
+      ctx.fillStyle = `hsl(${hue + 40} 100% 85%)`;
+      ctx.beginPath(); ctx.arc(x + Math.cos(a) * r * 1.6, y + Math.sin(a) * r * 0.9, r * 0.22, 0, Math.PI * 2); ctx.fill();
+    }
+  }
 }

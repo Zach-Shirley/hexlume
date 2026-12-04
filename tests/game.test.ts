@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Game } from '../src/game';
-import { index, cellAt, makeGrid, disk } from '../src/hex';
+import { index, cellAt, makeGrid, disk, qr } from '../src/hex';
 import type { Personality } from '../src/bot';
 
 const solo = () => new Game({ radius: 12, seed: 1, player: { name: 'You', hue: 0 }, bots: [], respawn: false });
@@ -118,4 +118,33 @@ describe('bots', () => {
     expect(kills).toBeGreaterThan(2);
     expect(maxPct).toBeGreaterThan(4);
   }, 120000);
+});
+
+describe('maps', () => {
+  const ids = ['hive', 'crater', 'petals', 'rift'] as const;
+  it.each(ids)('%s is one connected piece with room to spawn', id => {
+    const g = makeGrid(31, id);
+    const seen = new Set([g.cells[0]]); const stack = [g.cells[0]];
+    while (stack.length) { const c = stack.pop()!; for (let k = 0; k < 6; k++) { const n = g.nbr[c * 6 + k]; if (n >= 0 && !seen.has(n)) { seen.add(n); stack.push(n); } } }
+    expect(seen.size).toBe(g.cells.length);
+    expect(g.cells.length).toBeGreaterThan(2000);
+    const game = new Game({ radius: 31, map: id, seed: 2, player: { name: 'You', hue: 0 }, bots: Array.from({ length: 11 }, (_, i) => ({ name: 'b' + i, hue: i * 30, personality: 'builder' as const })) });
+    for (const p of game.players) expect(p.land).toBeGreaterThanOrEqual(12);
+  });
+
+  it('a loop around the crater pit claims the ring around it', () => {
+    const game = new Game({ radius: 20, map: 'crater', seed: 1, player: { name: 'You', hue: 0 }, bots: [], respawn: false });
+    const you = game.you!, g = game.g;
+    for (const c of g.cells) game.setOwner(c, -1);
+    const ring = (d: number) => g.cells.filter(c => dist0(c) === d);
+    const dist0 = (c: number) => { const [q, r] = qr(g, c); return Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)); };
+    // Own one cell on ring 8, then lay a trail all around ring 8 and close it.
+    const loop = ring(8);
+    game.setOwner(loop[0], you.id);
+    for (const c of loop.slice(1)) { game.trailOf[c] = you.id; you.trail.push(c); }
+    game.capture(you);
+    const inner = g.cells.filter(c => dist0(c) < 8);
+    expect(inner.length).toBeGreaterThan(50);
+    for (const c of inner) expect(game.owner[c]).toBe(you.id);
+  });
 });

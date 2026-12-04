@@ -1,9 +1,9 @@
-// Bot balance probe: npx vite-node scripts/sim.ts [seed] [bots] [radius]
+// Bot balance probe: node <bundled sim> [seed] [bots] [radius] [map]
 import { Game } from '../src/game';
 import type { Personality } from '../src/bot';
 const kinds: Personality[] = ['timid', 'builder', 'hunter', 'reckless', 'builder', 'timid', 'hunter', 'reckless', 'builder', 'timid', 'hunter', 'builder', 'reckless', 'hunter', 'builder'];
 const n = +(process.argv[3] || 11), R = +(process.argv[4] || 31);
-const g = new Game({ radius: R, seed: +(process.argv[2] || 7), player: null, botThink: 0.12, bots: Array.from({ length: n }, (_, i) => ({ name: 'b' + i, hue: i * 30, personality: kinds[i] })) });
+const g = new Game({ map: (process.argv[5] || 'hive') as any, radius: R, seed: +(process.argv[2] || 7), player: null, botThink: 0.12, bots: Array.from({ length: n }, (_, i) => ({ name: 'b' + i, hue: i * 30, personality: kinds[i] })) });
 const causes: Record<string, number> = {}; const life: Record<string, number[]> = {}; const peak: Record<string, number[]> = {};
 const SECS = 300;
 for (let i = 0; i < 60 * SECS; i++) {

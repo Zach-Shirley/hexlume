@@ -1,10 +1,13 @@
 import './style.css';
 import { Game, BotSpec, Player, Cause } from './game';
 import type { Personality } from './bot';
-import { Renderer } from './render';
+import { Renderer, SKINS, drawOrb } from './render';
+import { MAPS, MapId, makeGrid } from './hex';
 import * as audio from './audio';
 
 type Mode = 'chill' | 'classic' | 'frenzy';
+type Kind = 'endless' | 'blitz';
+const BLITZ_SECS = 180;
 const MODES: Record<Mode, { label: string; radius: number; mix: [Personality, number][]; speed: number; think: number; huntYou: number; grace: number; shield: number }> = {
   chill: { label: 'Chill', radius: 28, mix: [['timid', 3], ['builder', 3], ['hunter', 1], ['reckless', 1]], speed: 0.9, think: 0.17, huntYou: 0.25, grace: 20, shield: 15 },
   classic: { label: 'Classic', radius: 31, mix: [['timid', 3], ['builder', 3], ['hunter', 3], ['reckless', 2]], speed: 0.96, think: 0.12, huntYou: 0.6, grace: 14, shield: 10 },
@@ -18,9 +21,9 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const canvas = $<HTMLCanvasElement>('scene');
 
 // ---------- saved settings ----------
-interface Save { name: string; hue: number; mode: Mode; best: Partial<Record<Mode, number>>; music: boolean; sfx: boolean; seenHow: boolean }
+interface Save { name: string; hue: number; mode: Mode; kind: Kind; map: MapId; skin: number; best: Record<string, number>; blitzWins: number; music: boolean; sfx: boolean; seenHow: boolean }
 const KEY = 'hexlume.v1';
-const save: Save = { name: '', hue: 350, mode: 'classic', best: {}, music: true, sfx: true, seenHow: false };
+const save: Save = { name: '', hue: 350, mode: 'classic', kind: 'endless', map: 'hive', skin: 0, best: {}, blitzWins: 0, music: true, sfx: true, seenHow: false };
 try { Object.assign(save, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* fresh save */ }
 const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* private mode */ } };
 audio.setMusic(save.music); audio.setSfx(save.sfx);
@@ -43,8 +46,8 @@ function newGame(mode: Mode, withPlayer: boolean): Game {
   const m = MODES[mode];
   const { bots, spare } = makeBots(mode, withPlayer ? save.hue : null);
   const g = new Game({
-    radius: m.radius, bots, botSpeed: m.speed, botThink: m.think, huntYou: m.huntYou, youGrace: m.grace, shield: m.shield,
-    player: withPlayer ? { name: save.name.trim() || 'You', hue: save.hue } : null,
+    radius: m.radius, map: save.map, bots, botSpeed: m.speed, botThink: m.think, huntYou: m.huntYou, youGrace: m.grace, shield: m.shield,
+    player: withPlayer ? { name: save.name.trim() || 'You', hue: save.hue, skin: save.skin } : null,
   });
   g.setSpareNames(spare);
   return g;
@@ -57,6 +60,11 @@ let state: State = 'menu';
 let mode: Mode = save.mode;
 let spectate: Player | null = null;
 let runStart = 0, runBest = 0, runOver = false, deathAt = 0, topToastShown = false, milestones = new Set<number>();
+let kind: Kind = save.kind, blitzEnd = 0, respawnAt = -1, deaths = 0, slowmo = 0;
+let killTimes: number[] = [];
+const bestKey = () => (kind === 'blitz' ? `${mode}-blitz` : mode);
+const bestAny = () => Math.max(0, ...Object.values(save.best));
+const skinOpen = (i: number) => bestAny() >= SKINS[i].unlock || (i === 4 && save.blitzWins > 0);
 
 function setRenderer(g: Game) {
   const r = new Renderer(canvas, g);
@@ -81,13 +89,59 @@ for (const h of YOUR_HUES) {
 document.querySelectorAll<HTMLButtonElement>('#modes button').forEach(b => b.addEventListener('click', () => {
   mode = b.dataset.mode as Mode; save.mode = mode; persist(); audio.sfxClick(); paintMenu();
 }));
+document.querySelectorAll<HTMLButtonElement>('#kinds button').forEach(b => b.addEventListener('click', () => {
+  kind = b.dataset.kind as Kind; save.kind = kind; persist(); audio.sfxClick(); paintMenu();
+}));
+const mapsEl = $('maps');
+for (const id of Object.keys(MAPS) as MapId[]) {
+  const b = document.createElement('button'); b.type = 'button'; b.dataset.map = id; b.title = MAPS[id].blurb;
+  const cv = document.createElement('canvas'); cv.width = cv.height = 108;
+  const g = makeGrid(20, id), x = cv.getContext('2d')!, k = 108 / (21 * Math.sqrt(3) * 2);
+  x.fillStyle = 'rgba(255,110,140,0.75)';
+  for (const c of g.cells) { x.beginPath(); x.arc(54 + g.cx[c] * k, 54 + g.cy[c] * k, 1.6, 0, Math.PI * 2); x.fill(); }
+  b.append(cv, MAPS[id].name);
+  b.addEventListener('click', () => {
+    save.map = id; persist(); audio.sfxClick(); paintMenu();
+    if (state === 'menu') { game = newGame(mode, false); setRenderer(game); spectate = null; }
+  });
+  mapsEl.appendChild(b);
+}
+const skinsEl = $('skins');
+SKINS.forEach((sk, i) => {
+  const b = document.createElement('button'); b.type = 'button'; b.dataset.skin = String(i);
+  const cv = document.createElement('canvas'); cv.width = cv.height = 80;
+  b.append(cv, sk.name);
+  b.addEventListener('click', () => {
+    if (!skinOpen(i)) { audio.sfxClick(); $('skin-hint').textContent = i === 4 ? `🔒 Reach ${sk.unlock}% in any game, or win a Blitz round.` : `🔒 Reach ${sk.unlock}% of the map in any game to unlock ${sk.name}.`; return; }
+    save.skin = i; persist(); audio.sfxClick(); paintMenu();
+  });
+  skinsEl.appendChild(b);
+});
+function paintSkins(t: number) {
+  skinsEl.querySelectorAll('canvas').forEach((cv, i) => {
+    const x = cv.getContext('2d')!; x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, 80, 80);
+    x.setTransform(22, 0, 0, 22, 40, 40);
+    drawOrb(x, i, save.hue, 0, 0, 0.9, t, -Math.PI / 2);
+  });
+}
+$('setup-btn').addEventListener('click', () => { audio.sfxClick(); paintMenu(); show('setup'); });
+$('setup-done').addEventListener('click', () => { audio.sfxClick(); show('menu'); });
 
 function fmtPct(v: number) { return v >= 10 ? v.toFixed(1) : v.toFixed(2); }
 function paintMenu() {
   swatches.querySelectorAll<HTMLButtonElement>('button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.hue! === save.hue)));
   document.querySelectorAll<HTMLButtonElement>('#modes button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
-  const best = save.best[mode];
-  $('best').textContent = best ? `Best in ${MODES[mode].label}: ${fmtPct(best)}% of the map` : 'Light up as much of the map as you can.';
+  document.querySelectorAll<HTMLButtonElement>('#kinds button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.kind === kind)));
+  mapsEl.querySelectorAll<HTMLButtonElement>('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.map === save.map)));
+  if (!skinOpen(save.skin)) save.skin = 0;
+  skinsEl.querySelectorAll<HTMLButtonElement>('button').forEach((b, i) => {
+    b.setAttribute('aria-pressed', String(i === save.skin)); b.classList.toggle('locked', !skinOpen(i));
+    b.title = skinOpen(i) ? SKINS[i].name : `Locked: reach ${SKINS[i].unlock}%`;
+  });
+  paintSkins(performance.now() / 1000);
+  $('setup-sum').textContent = `${MODES[mode].label} · ${MAPS[save.map].name} · ${kind === 'blitz' ? 'Blitz 3:00' : 'Endless'}`;
+  const best = save.best[bestKey()];
+  $('best').textContent = best ? `Best in ${MODES[mode].label}${kind === 'blitz' ? ' Blitz' : ''}: ${fmtPct(best)}% of the map` : kind === 'blitz' ? 'Own the most land when the clock hits zero.' : 'Light up as much of the map as you can.';
   for (const id of ['music-btn', 'music-btn2']) { $(id).setAttribute('aria-pressed', String(save.music)); $(id).textContent = save.music ? '♪ Music: On' : '♪ Music: Off'; }
   for (const id of ['sfx-btn', 'sfx-btn2']) { $(id).setAttribute('aria-pressed', String(save.sfx)); $(id).textContent = save.sfx ? '🔊 Sound: On' : '🔇 Sound: Off'; }
 }
@@ -99,7 +153,7 @@ $('music-btn').addEventListener('click', toggleMusic); $('music-btn2').addEventL
 $('sfx-btn').addEventListener('click', toggleSfx); $('sfx-btn2').addEventListener('click', toggleSfx);
 
 function show(id: string | null) {
-  for (const o of ['menu', 'how', 'paused', 'over']) $(o).hidden = o !== id;
+  for (const o of ['menu', 'setup', 'how', 'paused', 'over']) $(o).hidden = o !== id;
 }
 $('how-btn').addEventListener('click', () => { audio.sfxClick(); show('how'); });
 $('how-close').addEventListener('click', () => {
@@ -123,6 +177,8 @@ function start() {
   renderer.camX = game.you!.x; renderer.camY = game.you!.y; renderer.zoom = 1;
   spectate = null; state = 'play'; runStart = game.time; runBest = 0; runOver = false;
   topToastShown = false; milestones = new Set();
+  blitzEnd = game.time + BLITZ_SECS; respawnAt = -1; deaths = 0; killTimes = []; slowmo = 0;
+  $('timer').hidden = kind !== 'blitz'; $('respawn').hidden = true;
   keyHeading = null; game.you!.target = null;
   $('hud').hidden = false; $('feed').innerHTML = '';
   show(null);
@@ -134,7 +190,7 @@ function toMenu() {
   game = newGame(mode, false);
   setRenderer(game);
   state = 'menu'; spectate = game.players[0];
-  $('hud').hidden = true; $('stick').hidden = true;
+  $('hud').hidden = true; $('stick').hidden = true; $('respawn').hidden = true;
   paintMenu(); show('menu');
 }
 
@@ -238,7 +294,7 @@ function handleEvents() {
   for (const e of game.events) {
     if (e.type === 'capture') {
       const p = game.players[e.id];
-      renderer.onCapture(e.cells, p.hue, game.time);
+      renderer.onCapture(e.cells, p.hue, game.time, p.x, p.y);
       if (p === you && state !== 'menu') {
         if (e.cells.length) audio.sfxCapture(e.cells.length);
         const gain = (e.cells.length / game.total) * 100;
@@ -248,13 +304,21 @@ function handleEvents() {
       const k = game.players[e.killer], v = game.players[e.victim];
       if (state === 'menu') continue;
       if (v === you) {
-        audio.sfxDeath(); renderer.shake = 14;
-        runOver = true; deathAt = game.time; spectate = null;
+        audio.sfxDeath(); renderer.shake = 14; slowmo = 0.9;
         const cause = CAUSE_TEXT[e.cause](k);
-        setTimeout(() => gameOver(cause), 1100);
+        if (kind === 'blitz') {
+          deaths++; respawnAt = game.time + 3;
+          $('respawn').innerHTML = `${esc(cause)}<small>Back in 3…</small>`; $('respawn').hidden = false;
+        } else {
+          runOver = true; deathAt = game.time; spectate = null;
+          setTimeout(() => gameOver(cause), 1100);
+        }
       } else if (k === you) {
         audio.sfxKill(); renderer.shake = 6;
-        toast(e.cause === 'swallowed' ? `Swallowed ${v.name}!` : `Cut! ${v.name} popped`, v.hue);
+        killTimes = killTimes.filter(t => game.time - t < 6); killTimes.push(game.time);
+        const streak = ['', '', 'Double cut!', 'Triple cut!'][killTimes.length] ?? 'Unstoppable!';
+        toast(streak || (e.cause === 'swallowed' ? `Swallowed ${v.name}!` : `Cut! ${v.name} popped`), v.hue);
+        if (streak) renderer.burst(you!.x, you!.y, you!.hue, 50, 7, 80);
         feed(`${tag(k)} ${e.cause === 'swallowed' ? 'swallowed' : 'cut'} ${tag(v)}`);
       } else {
         const txt = e.cause === 'self' ? `${tag(v)} crossed their own trail` : e.cause === 'crash' ? `${tag(v)} bumped into ${tag(k)}` : e.cause === 'swallowed' ? `${tag(k)} swallowed ${tag(v)}` : `${tag(k)} cut ${tag(v)}`;
@@ -272,16 +336,32 @@ function gameOver(cause: string) {
   if (state !== 'play' && state !== 'paused') return;
   state = 'over';
   const you = game.you!;
-  const best = Math.max(runBest, you.bestPct);
-  const prev = save.best[mode] || 0;
-  const record = best > prev;
-  if (record) { save.best[mode] = best; persist(); }
+  const blitz = kind === 'blitz';
+  const final = blitz ? (you.alive ? game.pct(you) : 0) : Math.max(runBest, you.bestPct);
+  const key = bestKey(), label = `${MODES[mode].label}${blitz ? ' Blitz' : ''}`;
+  const prev = save.best[key] || 0;
+  const record = final > prev;
+  const before = SKINS.map((_, i) => skinOpen(i));
+  if (record) save.best[key] = final;
+  let place = 0;
+  if (blitz) {
+    const order = game.players.slice().sort((a, b) => (b.alive ? b.land : 0) - (a.alive ? a.land : 0));
+    place = order.indexOf(you) + 1;
+    if (place === 1) save.blitzWins++;
+  }
+  persist();
+  const unlocked = SKINS.filter((_, i) => !before[i] && skinOpen(i)).map(s => s.name);
   $('cause').textContent = cause;
-  $('over-title').textContent = best >= 50 ? 'Legendary run!' : best >= 20 ? 'Great run!' : 'Popped!';
-  $('o-pct').textContent = fmtPct(best) + '%';
+  const ord = (n: number) => n + (['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] ?? 'th');
+  $('over-title').textContent = blitz ? (place === 1 ? '🏆 1st place!' : `${ord(place)} place`) : final >= 50 ? 'Legendary run!' : final >= 20 ? 'Great run!' : 'Popped!';
+  $('o-pct').textContent = fmtPct(final) + '%';
+  ($('o-pct').nextElementSibling as HTMLElement).textContent = blitz ? 'Final share' : 'Best share';
   $('o-kills').textContent = String(you.kills);
-  $('o-time').textContent = fmtTime(deathAt - runStart);
-  $('o-best').textContent = record && prev > 0 ? `New best in ${MODES[mode].label}!` : record ? `First score in ${MODES[mode].label}. Beat it!` : `Best in ${MODES[mode].label}: ${fmtPct(prev)}%`;
+  $('o-time').textContent = blitz ? String(deaths) : fmtTime(deathAt - runStart);
+  ($('o-time').nextElementSibling as HTMLElement).textContent = blitz ? 'Pops' : 'Survived';
+  $('o-best').textContent = (unlocked.length ? `✨ New orb style: ${unlocked.join(', ')}! ` : '') +
+    (record && prev > 0 ? `New best in ${label}!` : record ? `First score in ${label}. Beat it!` : `Best in ${label}: ${fmtPct(prev)}%`);
+  $('respawn').hidden = true;
   show('over');
 }
 
@@ -292,6 +372,7 @@ function frame(now: number) {
   requestAnimationFrame(frame);
   let dt = (now - last) / 1000; last = now;
   if (dt > 0.25) dt = 0.25;
+  if (slowmo > 0) { slowmo -= dt; dt *= 0.35; }
   const running = state === 'play' || state === 'over' || state === 'menu';
   if (running) {
     acc += dt;
@@ -299,11 +380,39 @@ function frame(now: number) {
       renderer.savePrev();
       if (state === 'play' && keyHeading !== null && game.you && keys.size) game.you.target = keyHeading;
       game.step(DT); acc -= DT;
+      if (state !== 'play' && state !== 'over' && state !== 'menu') break;
       handleEvents();
     }
   }
   const you = game.you;
   if (you && you.alive) runBest = Math.max(runBest, game.pct(you));
+  if (you && state === 'play' && kind === 'blitz') {
+    const left = Math.max(0, blitzEnd - game.time);
+    const t = $('timer'); t.textContent = fmtTime(Math.ceil(left)); t.classList.toggle('low', left <= 20);
+    if (respawnAt > 0) {
+      const s = Math.ceil(respawnAt - game.time);
+      const sm = $('respawn').querySelector('small'); if (sm) sm.textContent = `Back in ${Math.max(1, s)}…`;
+      if (game.time >= respawnAt) { respawnAt = -1; game.spawn(you, true); $('respawn').hidden = true; keyHeading = null; feed(`🛡️ Shield on for ${MODES[mode].shield}s`); }
+    }
+    if (left <= 0) gameOver(you.alive ? 'Time!' : 'Time! You were popped at the buzzer.');
+  }
+  // Danger: a rival's head is close to your trail
+  let danger = 0;
+  if (you && you.alive && you.trail.length && state === 'play' && !game.shielded(you)) {
+    const g = game.g;
+    for (const o of game.players) {
+      if (o === you || !o.alive) continue;
+      for (let i = 0; i < you.trail.length; i += 2) {
+        const c = you.trail[i];
+        if (Math.hypot(o.x - g.cx[c], o.y - g.cy[c]) < 4.5) { danger = 1; break; }
+      }
+      if (danger) break;
+    }
+  }
+  renderer.danger += (danger - renderer.danger) * Math.min(1, dt * 6);
+  if (you && you.alive && you.trail.length && Math.random() < 0.35) {
+    renderer.particles.push({ x: you.x, y: you.y, vx: (Math.random() - 0.5) * 0.8, vy: (Math.random() - 0.5) * 0.8, life: 0.5, max: 0.5, hue: you.hue, size: 0.07, light: 80 });
+  }
   // Camera focus
   let focus: Player | null = null;
   if (state === 'menu') {

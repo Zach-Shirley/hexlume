@@ -1,5 +1,5 @@
 // Hex Territory.io rules, apart from drawing. Fixed-step simulation over a hex grid.
-import { Grid, makeGrid, cellAt, disk } from './hex';
+import { Grid, makeGrid, cellAt, disk, MapId } from './hex';
 import { BotBrain, makeBrain, botThink, Personality } from './bot';
 
 export const SPEED = 6.4; // world units per second (a hex is ~1.73 wide)
@@ -13,6 +13,7 @@ export interface Player {
   name: string;
   color: string; // css colour
   hue: number;
+  skin: number; // orb style, see SKINS in render.ts
   isBot: boolean;
   alive: boolean;
   x: number; y: number;
@@ -39,8 +40,9 @@ export interface BotSpec { name: string; hue: number; personality: Personality }
 
 export interface GameOptions {
   radius?: number;
+  map?: MapId;
   seed?: number;
-  player?: { name: string; hue: number } | null;
+  player?: { name: string; hue: number; skin?: number } | null;
   bots: BotSpec[];
   botSpeed?: number;
   botThink?: number; // seconds between bot decisions
@@ -77,7 +79,7 @@ export class Game {
 
   constructor(opts: GameOptions) {
     this.opts = opts;
-    this.g = makeGrid(opts.radius ?? 30);
+    this.g = makeGrid(opts.radius ?? 30, opts.map ?? 'hive');
     this.owner = new Int16Array(this.g.size).fill(-1);
     this.trailOf = new Int16Array(this.g.size).fill(-1);
     this.rng = mulberry32(opts.seed ?? (Math.random() * 2 ** 32) >>> 0);
@@ -96,6 +98,7 @@ export class Game {
   addPlayer(name: string, hue: number, isBot: boolean, personality: Personality | null): Player {
     const p: Player = {
       id: this.players.length, name, hue, color: hsl(hue), isBot, alive: false,
+      skin: isBot ? Math.floor(this.rng() * 5) : this.opts.player?.skin ?? 0,
       x: 0, y: 0, heading: 0, target: null, speedMul: isBot ? this.opts.botSpeed ?? 0.96 : 1,
       cell: -1, trail: [], path: [], land: 0, kills: 0, bestPct: 0, bornAt: 0, respawnAt: 0,
       brain: personality ? makeBrain(personality, this.rng) : null,
@@ -113,9 +116,11 @@ export class Game {
     for (let t = 0; t < tries; t++) {
       const c = g.cells[Math.floor(this.rng() * g.cells.length)];
       const d = Math.hypot(g.cx[c], g.cy[c]);
-      if (d > (g.R - 4) * 1.5) continue;
+      if (d > (g.R - 3) * 1.6) continue;
       let score = 0;
-      for (const n of disk(g, c, 3)) if (this.owner[n] !== -1 || this.trailOf[n] !== -1) score -= 3;
+      const near = disk(g, c, 3);
+      score -= (37 - near.length) * 2; // avoid spawning against a wall or pit
+      for (const n of near) if (this.owner[n] !== -1 || this.trailOf[n] !== -1) score -= 3;
       for (const o of this.players) if (o.alive && o !== p) {
         const dd = Math.hypot(o.x - g.cx[c], o.y - g.cy[c]);
         const room = o.isBot ? 10 : 16; // keep a little breathing room around the human

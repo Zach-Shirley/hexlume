@@ -24,10 +24,12 @@
         <div class="board" id="board"></div>
         <canvas id="mini" width="140" height="140" aria-label="Map"></canvas>
       </div>
+      <div class="timer" id="timer" hidden>3:00</div>
       <button class="icon-btn pause-btn" id="pause" type="button" aria-label="Pause">❚❚</button>
     </div>
     <div class="feed" id="feed"></div>
     <div class="toast" id="toast"></div>
+    <div class="respawn" id="respawn" hidden></div>
     <div class="stick" id="stick" hidden><div class="knob" id="knob"></div></div>
 
     <section class="overlay" id="menu">
@@ -48,6 +50,26 @@
         </div>
         </div>
         <div class="col">
+        <button class="setup-card" id="setup-btn" type="button">
+          <span class="sc-label">Game setup</span>
+          <span class="sc-value" id="setup-sum">Classic · Hive · Endless</span>
+          <span class="sc-arrow">›</span>
+        </button>
+        <button class="btn primary" id="play" type="button">Play</button>
+        <div class="row">
+          <button class="btn" id="how-btn" type="button">How to play</button>
+          <button class="btn small" id="music-btn" type="button" aria-pressed="true">♪ Music</button>
+          <button class="btn small" id="sfx-btn" type="button" aria-pressed="true">🔊 Sound</button>
+        </div>
+        <p class="best" id="best"></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="overlay" id="setup" hidden>
+      <div class="panel wide">
+        <div class="col">
+        <h2>Game setup</h2>
         <div class="field">
           <span>Arena</span>
           <div class="seg" id="modes">
@@ -56,13 +78,25 @@
             <button type="button" data-mode="frenzy">Frenzy<small>15 bots</small></button>
           </div>
         </div>
-        <button class="btn primary" id="play" type="button">Play</button>
-        <div class="row">
-          <button class="btn" id="how-btn" type="button">How to play</button>
-          <button class="btn small" id="music-btn" type="button" aria-pressed="true">♪ Music</button>
-          <button class="btn small" id="sfx-btn" type="button" aria-pressed="true">🔊 Sound</button>
+        <div class="field">
+          <span>Mode</span>
+          <div class="seg two" id="kinds">
+            <button type="button" data-kind="endless">Endless<small>One life, go big</small></button>
+            <button type="button" data-kind="blitz">Blitz<small>3 min, respawns</small></button>
+          </div>
         </div>
-        <p class="best" id="best"></p>
+        </div>
+        <div class="col">
+        <div class="field">
+          <span>Map</span>
+          <div class="maps" id="maps"></div>
+        </div>
+        <div class="field">
+          <span>Orb style</span>
+          <div class="skins" id="skins"></div>
+          <p class="hint left" id="skin-hint"></p>
+        </div>
+        <button class="btn primary" id="setup-done" type="button">Done</button>
         </div>
       </div>
     </section>
@@ -78,6 +112,7 @@
           <li><b>Guard your own trail.</b> If anyone touches it, or you cross it yourself, you pop.</li>
           <li>Your score is how much of the map glows in your colour. Climb the board!</li>
           <li><b>New-glow shield:</b> for your first few seconds a dashed ring keeps your trail safe. Use it to grab land fast.</li>
+          <li><b>Blitz</b> lasts 3 minutes and you come back after popping. Whoever owns the most land at the buzzer wins.</li>
         </ol>
         </div>
         <div class="col">
