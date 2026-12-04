@@ -172,3 +172,19 @@ input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255, 61, 9
   .maps button canvas { width: 34px; height: 34px; }
   .field-row .seg button, .seg button { min-height: 36px; }
 }
+
+/* Shorter portrait phones (e.g. 375x667): keep the whole Game setup panel and its Done button on screen. */
+@media (max-width: 520px) and (max-height: 780px) {
+  #setup .panel { padding: 14px 14px 12px; gap: 7px; }
+  #setup h2 { font-size: 22px; }
+  #setup .field { gap: 3px; }
+  #setup .seg button { min-height: 40px; padding: 4px 2px; font-size: 14px; }
+  #setup .seg button small { font-size: 10px; }
+  #setup .maps { gap: 4px; }
+  #setup .maps button { min-height: 0; padding: 3px 2px 2px; font-size: 11px; }
+  #setup .maps button canvas { width: 34px; height: 34px; }
+  #setup .skins button { min-height: 0; padding: 3px 2px; font-size: 11px; }
+  #setup .skins button canvas { width: 28px; height: 28px; }
+  #setup .btn.primary { min-height: 44px; padding: 10px; }
+  #setup .hint.left { font-size: 11px; }
+}
