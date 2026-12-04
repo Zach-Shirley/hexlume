@@ -103,6 +103,7 @@ Vite and TypeScript, drawn on a 2D canvas, with no runtime dependencies.
   - The sound toggles now say On or Off.
 - A Haiku agent play-tested v1.1 on the live site and said ship. Fixes for its notes shipped: Blitz placing now matches the HUD board, the shield also stops head-on bumps, and locked styles show a 🔒.
 - A final Haiku play-test of v1.2 (Teams, Records, Atoll, Comb) found that crossing a teammate's trail took the trail over. Teammate trails now stay with their owner. Team names on the phone board no longer get cut off, and Teams records are labelled as your own share.
+- A final Haiku play-test of v1.3 (power-ups, difficulty, Star, Swirl, records tabs) found two problems, both fixed. A rival crossing a Guard-protected trail used to take that cell over. And a stale game-over timer could, in principle, fire into the next game.
 - Not tested: real phones, and how the music sounds on phone speakers.
 
 ## Known limitations

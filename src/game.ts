@@ -249,8 +249,9 @@ export class Game {
     } else if (this.trailOf[c] !== p.id) {
       if (!p.trail.length) p.path = [];
       const other = this.trailOf[c];
-      if (other >= 0 && this.ally(this.players[other], p)) {
-        // A teammate's trail stays theirs; we still count the cell in our loop so it closes properly.
+      if (other >= 0 && other !== p.id) {
+        // Someone else's trail that survived us crossing it (a teammate's, or one under a shield) stays theirs;
+        // we still count the cell in our loop so it closes properly.
         if (!p.trail.includes(c)) p.trail.push(c);
       } else {
         this.trailOf[c] = p.id;

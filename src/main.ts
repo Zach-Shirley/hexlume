@@ -226,10 +226,12 @@ $('quit').addEventListener('click', () => toMenu());
 $('pause').addEventListener('click', () => pause());
 
 let pendingStart = false;
+let runId = 0; // bumps every start/menu so a stale game-over timer can't fire into the next game
 function start() {
   audio.unlock();
   if (save.music) audio.startMusic();
   if (!save.seenHow) { pendingStart = true; show('how'); return; }
+  runId++;
   game = newGame(mode, true);
   setRenderer(game);
   renderer.camX = game.you!.x; renderer.camY = game.you!.y; renderer.zoom = 1;
@@ -246,6 +248,7 @@ function start() {
 
 function toMenu() {
   audio.sfxClick();
+  runId++;
   game = newGame(mode, false);
   setRenderer(game);
   state = 'menu'; spectate = game.players[0];
@@ -384,7 +387,7 @@ function handleEvents() {
           $('respawn').innerHTML = `${esc(cause)}<small>Back in 3…</small>`; $('respawn').hidden = false;
         } else {
           runOver = true; deathAt = game.time; spectate = null;
-          setTimeout(() => gameOver(cause), 1100);
+          const run = runId; setTimeout(() => { if (run === runId) gameOver(cause); }, 1100);
         }
       } else if (k === you) {
         audio.sfxKill(); renderer.shake = 6;

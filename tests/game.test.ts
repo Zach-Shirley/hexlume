@@ -128,6 +128,7 @@ describe('power-ups', () => {
     const c = index(g.g, 5, 5); g.trailOf[c] = you.id; you.trail.push(c);
     b.x = g.g.cx[c]; b.y = g.g.cy[c]; b.cell = c; g.enter(b, c);
     expect(you.alive).toBe(true);
+    expect(g.trailOf[c]).toBe(you.id); // crossing a guarded trail doesn't take it over
     const x0 = you.x; you.heading = 0; you.target = null;
     g.move(you, 0.1); const plain = you.x - x0;
     g.applyPower(you, 'boost');
