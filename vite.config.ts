@@ -5,6 +5,6 @@ import { pwa } from './build/pwa-plugin';
 export default defineConfig({
   base: process.env.BASE_PATH || '/',
   plugins: [pwa('hexlume')],
-  server: { host: '127.0.0.1', port: 5471, strictPort: true },
-  preview: { host: '127.0.0.1', port: 5472, strictPort: true },
+  server: { host: '127.0.0.1', port: 5931, strictPort: true },
+  preview: { host: '127.0.0.1', port: 5932, strictPort: true },
 });

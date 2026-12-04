@@ -120,6 +120,33 @@ describe('bots', () => {
   }, 120000);
 });
 
+describe('power-ups', () => {
+  const mk = () => new Game({ radius: 16, seed: 11, player: { name: 'You', hue: 0 }, bots: [{ name: 'B', hue: 200, personality: 'timid' }], respawn: false, powerups: true });
+  it('Guard keeps your trail from being cut; Boost makes you faster', () => {
+    const g = mk(), you = g.you!, b = g.players[1];
+    g.applyPower(you, 'guard');
+    const c = index(g.g, 5, 5); g.trailOf[c] = you.id; you.trail.push(c);
+    b.x = g.g.cx[c]; b.y = g.g.cy[c]; b.cell = c; g.enter(b, c);
+    expect(you.alive).toBe(true);
+    const x0 = you.x; you.heading = 0; you.target = null;
+    g.move(you, 0.1); const plain = you.x - x0;
+    g.applyPower(you, 'boost');
+    const x1 = you.x; g.move(you, 0.1);
+    expect(you.x - x1).toBeGreaterThan(plain * 1.3);
+  });
+  it('Burst claims the hexes around you and pickups get collected', () => {
+    const g = mk(), you = g.you!;
+    const before = you.land;
+    const c = index(g.g, -8, 4); you.x = g.g.cx[c]; you.y = g.g.cy[c]; you.cell = c;
+    g.applyPower(you, 'burst');
+    expect(you.land).toBeGreaterThan(before + 10);
+    g.pickups.push({ kind: 'boost', x: you.x, y: you.y, cell: index(g.g, 8, -8), born: g.time });
+    g.stepPickups();
+    expect(g.boosted(you)).toBe(true);
+    expect(g.events.some(e => e.type === 'pickup')).toBe(true);
+  });
+});
+
 describe('teams', () => {
   it("teammates can't cut, bump or rob each other", () => {
     const g = new Game({ radius: 16, seed: 9, player: { name: 'You', hue: 0, team: 0 }, bots: [{ name: 'Ally', hue: 10, personality: 'timid', team: 0 }, { name: 'Foe', hue: 200, personality: 'timid', team: 1 }], respawn: false });
@@ -147,7 +174,7 @@ describe('teams', () => {
 });
 
 describe('maps', () => {
-  const ids = ['hive', 'crater', 'petals', 'rift', 'atoll', 'comb'] as const;
+  const ids = ['hive', 'crater', 'petals', 'rift', 'atoll', 'comb', 'star', 'swirl'] as const;
   it.each(ids)('%s is one connected piece with room to spawn', id => {
     const g = makeGrid(31, id);
     const seen = new Set([g.cells[0]]); const stack = [g.cells[0]];

@@ -16,7 +16,7 @@ export interface Grid {
 
 export const DIRS: [number, number][] = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
 
-export type MapId = 'hive' | 'crater' | 'petals' | 'rift' | 'atoll' | 'comb';
+export type MapId = 'hive' | 'crater' | 'petals' | 'rift' | 'atoll' | 'comb' | 'star' | 'swirl';
 
 export const MAPS: Record<MapId, { name: string; blurb: string }> = {
   hive: { name: 'Hive', blurb: 'One big open hex' },
@@ -25,6 +25,8 @@ export const MAPS: Record<MapId, { name: string; blurb: string }> = {
   rift: { name: 'Rift', blurb: 'Two halves, three bridges' },
   atoll: { name: 'Atoll', blurb: 'A ring, an island, three causeways' },
   comb: { name: 'Comb', blurb: 'Lots of little pits' },
+  star: { name: 'Star', blurb: 'Six sharp points' },
+  swirl: { name: 'Swirl', blurb: 'Three curling walls' },
 };
 
 /** Which cells of the big hexagon a map keeps. */
@@ -54,6 +56,26 @@ function keep(map: MapId, R: number, q: number, r: number): boolean {
       const pd = Math.hypot(px, py);
       if (pd < 4 || pd > R * 1.3) continue;
       if (Math.hypot(x - px, y - py) < 2.7) return false;
+    }
+    return true;
+  }
+  if (map === 'star') {
+    // Two overlapping triangles (a hexagram); the six tips are cut off by the big hexagon.
+    const ri = R * 1.5 * 0.65;
+    const inside = (rot: number) => [0, 1, 2].every(k => {
+      const a = rot + (k * 2 * Math.PI) / 3;
+      return x * Math.cos(a) + y * Math.sin(a) <= ri;
+    });
+    return inside(Math.PI / 2) || inside(-Math.PI / 2);
+  }
+  if (map === 'swirl') {
+    // Three walls that curl out from near the middle; their ends stay open so everything connects.
+    const rad = Math.hypot(x, y), ang = Math.atan2(y, x);
+    if (rad < 5 || rad > R * 1.5 * 0.82) return true;
+    for (let k = 0; k < 3; k++) {
+      const a = (k * 2 * Math.PI) / 3 + rad * 0.06;
+      const da = Math.atan2(Math.sin(ang - a), Math.cos(ang - a));
+      if (Math.abs(da) * rad < 1.9) return false;
     }
     return true;
   }

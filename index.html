@@ -25,6 +25,7 @@
         <canvas id="mini" width="140" height="140" aria-label="Map"></canvas>
       </div>
       <div class="timer" id="timer" hidden>3:00</div>
+      <div class="power" id="power" hidden></div>
       <button class="icon-btn pause-btn" id="pause" type="button" aria-label="Pause">❚❚</button>
     </div>
     <div class="feed" id="feed"></div>
@@ -89,6 +90,23 @@
             <button type="button" data-kind="teams">Teams<small>3 min, 3 teams</small></button>
           </div>
         </div>
+        <div class="field-row">
+          <div class="field">
+            <span>Bots</span>
+            <div class="seg" id="diffs">
+              <button type="button" data-diff="easy">Easy</button>
+              <button type="button" data-diff="normal">Normal</button>
+              <button type="button" data-diff="hard">Hard</button>
+            </div>
+          </div>
+          <div class="field">
+            <span>Power-ups</span>
+            <div class="seg two" id="powers">
+              <button type="button" data-power="on">On</button>
+              <button type="button" data-power="off">Off</button>
+            </div>
+          </div>
+        </div>
         </div>
         <div class="col">
         <div class="field">
@@ -108,7 +126,13 @@
     <section class="overlay" id="records" hidden>
       <div class="panel">
         <h2>🏆 Records</h2>
-        <p class="hint">Your 10 best games on this device</p>
+        <div class="seg four" id="rec-filter">
+          <button type="button" data-f="all">All</button>
+          <button type="button" data-f="endless">Endless</button>
+          <button type="button" data-f="blitz">Blitz</button>
+          <button type="button" data-f="teams">Teams</button>
+        </div>
+        <p class="hint" id="rec-hint">Your 10 best games on this device</p>
         <ol class="records" id="records-list"></ol>
         <button class="btn primary" id="records-close" type="button">Back</button>
       </div>
@@ -125,6 +149,7 @@
           <li><b>Guard your own trail.</b> If anyone touches it, or you cross it yourself, you pop.</li>
           <li>Your score is how much of the map glows in your colour. Climb the board!</li>
           <li><b>New-glow shield:</b> for your first few seconds a dashed ring keeps your trail safe and stops bumps. Use it to grab land fast.</li>
+          <li><b>Power-ups</b> float on open ground: <b style="color:hsl(48 100% 70%)">Boost</b> (faster for 4 s), <b style="color:hsl(190 100% 70%)">Guard</b> (your trail can't be cut for 6 s) and <b style="color:hsl(300 100% 75%)">Burst</b> (claims the hexes around you).</li>
           <li><b>Teams</b> puts you on one of three colour teams for 3 minutes. Teammates can't cut or rob each other. The team with the most land wins.</li>
           <li><b>Blitz</b> lasts 3 minutes and you come back after popping. Whoever owns the most land at the buzzer wins.</li>
         </ol>

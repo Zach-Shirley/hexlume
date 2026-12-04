@@ -112,7 +112,7 @@ export function botThink(game: Game, p: Player, dt: number) {
       b.state = p.trail.length ? 'return' : 'home';
     } else {
       b.desired = Math.atan2(g.cy[b.huntTarget] - p.y, g.cx[b.huntTarget] - p.x);
-      if (p.trail.length > t.maxTrail || (p.trail.length > 4 && threat(game, p) < nearestOwn(game, p).d * t.caution + 2)) b.state = 'return';
+      if (p.trail.length > t.maxTrail || (p.trail.length > 4 && threat(game, p) < nearestOwn(game, p).d * t.caution * (game.opts.caution ?? 1) + 2)) b.state = 'return';
       p.target = steer(game, p, b.desired);
       return;
     }
@@ -127,6 +127,8 @@ export function botThink(game: Game, p: Player, dt: number) {
       b.exitHeading = Math.atan2(c[1] - p.y, c[0] - p.x) + (game.rng() - 0.5) * 1.4;
     }
     b.desired = b.exitHeading;
+    const k = nearPickup(game, p, 7);
+    if (k) b.desired = Math.atan2(k.y - p.y, k.x - p.x);
   } else if (!home && b.state === 'home') {
     // Just left: plan the loop.
     b.state = 'out';
@@ -147,19 +149,28 @@ export function botThink(game: Game, p: Player, dt: number) {
 
   if (b.state === 'out') {
     const leg = b.legs[0];
+    const k = nearPickup(game, p, 3);
     if (!leg) b.state = 'return';
+    else if (k) b.desired = Math.atan2(k.y - p.y, k.x - p.x);
     else {
       b.desired = leg.h;
       if (b.legDone >= leg.len) { b.legs.shift(); b.legDone = 0; }
     }
     const homeD = nearestOwn(game, p).d;
-    if (threat(game, p) < homeD * t.caution + 3 || p.trail.length > t.maxTrail) b.state = 'return';
+    if (threat(game, p) < homeD * t.caution * (game.opts.caution ?? 1) + 3 || p.trail.length > t.maxTrail) b.state = 'return';
   }
   if (b.state === 'return') {
     const c = safeHome(game, p);
     if (c >= 0) b.desired = Math.atan2(g.cy[c] - p.y, g.cx[c] - p.x);
   }
   p.target = steer(game, p, b.desired);
+}
+
+/** The closest power-up within `range`, if any. */
+function nearPickup(game: Game, p: Player, range: number) {
+  let best = null, bd = range;
+  for (const k of game.pickups) { const d = Math.hypot(k.x - p.x, k.y - p.y); if (d < bd) { bd = d; best = k; } }
+  return best;
 }
 
 /** How good it looks to head along `h` for about `len` units: open land is good, walls and rivals are bad. */

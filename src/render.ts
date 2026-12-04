@@ -193,6 +193,12 @@ export class Renderer {
       ctx.beginPath(); ctx.arc(q.x, q.y, q.size * (0.5 + a * 0.5), 0, Math.PI * 2); ctx.fill();
     }
 
+    // Power-ups: a floating token per kind
+    for (const k of game.pickups) {
+      if (k.x < minX || k.x > maxX || k.y < minY || k.y > maxY) continue;
+      drawPickup(ctx, k.kind, k.x, k.y + Math.sin(now * 3 + k.x) * 0.12, now, Math.min(1, (game.time - k.born) / 0.4));
+    }
+
     // Players
     for (const p of game.players) {
       if (!p.alive) continue;
@@ -203,6 +209,15 @@ export class Renderer {
       const glow = ctx.createRadialGradient(x, y, 0, x, y, r * 2.4);
       glow.addColorStop(0, `hsla(${p.hue} 100% 65% / 0.55)`); glow.addColorStop(1, `hsla(${p.hue} 100% 50% / 0)`);
       ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(x, y, r * 2.4, 0, Math.PI * 2); ctx.fill();
+      if (game.boosted(p)) {
+        // Speed streaks behind a boosted orb
+        ctx.strokeStyle = `hsla(${p.hue} 100% 80% / 0.5)`; ctx.lineWidth = 0.09;
+        for (let s = -1; s <= 1; s++) {
+          const ox = Math.cos(p.heading + Math.PI / 2) * s * 0.35, oy = Math.sin(p.heading + Math.PI / 2) * s * 0.35;
+          ctx.beginPath(); ctx.moveTo(x - Math.cos(p.heading) * 0.8 + ox, y - Math.sin(p.heading) * 0.8 + oy);
+          ctx.lineTo(x - Math.cos(p.heading) * (1.8 + Math.random() * 0.6) + ox, y - Math.sin(p.heading) * (1.8 + Math.random() * 0.6) + oy); ctx.stroke();
+        }
+      }
       drawOrb(ctx, p.skin, p.hue, x, y, r, now, p.heading);
       // Heading chevron
       const hx = x + Math.cos(p.heading) * r * 1.45, hy = y + Math.sin(p.heading) * r * 1.45;
@@ -350,5 +365,39 @@ export function drawOrb(ctx: CanvasRenderingContext2D, skin: number, hue: number
       ctx.fillStyle = `hsl(${hue + 40} 100% 85%)`;
       ctx.beginPath(); ctx.arc(x + Math.cos(a) * r * 1.6, y + Math.sin(a) * r * 0.9, r * 0.22, 0, Math.PI * 2); ctx.fill();
     }
+  }
+}
+
+export const POWER_LOOK = {
+  boost: { hue: 48, label: 'Boost' },
+  guard: { hue: 190, label: 'Guard' },
+  burst: { hue: 300, label: 'Burst' },
+} as const;
+
+/** A glowing hex token with a symbol: bolt (boost), shield ring (guard), star burst (burst). */
+export function drawPickup(ctx: CanvasRenderingContext2D, kind: keyof typeof POWER_LOOK, x: number, y: number, now: number, grow = 1) {
+  const hue = POWER_LOOK[kind].hue, r = 0.62 * grow;
+  const gl = ctx.createRadialGradient(x, y, 0, x, y, r * 2.2);
+  gl.addColorStop(0, `hsla(${hue} 100% 60% / 0.45)`); gl.addColorStop(1, `hsla(${hue} 100% 50% / 0)`);
+  ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(x, y, r * 2.2, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath();
+  for (let k = 0; k < 6; k++) { const a = now * 0.8 + (k * Math.PI) / 3; const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r; k ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
+  ctx.closePath();
+  ctx.fillStyle = `hsl(${hue} 70% 18%)`; ctx.fill();
+  ctx.strokeStyle = `hsl(${hue} 100% 65%)`; ctx.lineWidth = 0.09; ctx.lineJoin = 'round'; ctx.stroke();
+  ctx.fillStyle = `hsl(${hue} 100% 82%)`; ctx.strokeStyle = `hsl(${hue} 100% 82%)`;
+  const s = r * 0.62;
+  if (kind === 'boost') {
+    ctx.beginPath();
+    ctx.moveTo(x + s * 0.15, y - s); ctx.lineTo(x - s * 0.55, y + s * 0.12); ctx.lineTo(x - s * 0.02, y + s * 0.12);
+    ctx.lineTo(x - s * 0.2, y + s); ctx.lineTo(x + s * 0.55, y - s * 0.15); ctx.lineTo(x + s * 0.02, y - s * 0.15); ctx.closePath(); ctx.fill();
+  } else if (kind === 'guard') {
+    ctx.lineWidth = 0.1; ctx.setLineDash([0.18, 0.12]);
+    ctx.beginPath(); ctx.arc(x, y, s * 0.85, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    ctx.beginPath(); ctx.arc(x, y, s * 0.35, 0, Math.PI * 2); ctx.fill();
+  } else {
+    ctx.beginPath();
+    for (let i = 0; i < 12; i++) { const a = -now * 1.2 + (i * Math.PI) / 6, rr = i % 2 ? s * 0.4 : s; i ? ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr) : ctx.moveTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+    ctx.closePath(); ctx.fill();
   }
 }

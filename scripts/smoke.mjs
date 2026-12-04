@@ -4,7 +4,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 const req = createRequire(path.resolve(process.argv[2] || '.', 'package.json'));
 const { chromium } = req('playwright');
-const url = process.argv[3] || 'http://127.0.0.1:5471/';
+const url = process.argv[3] || 'http://127.0.0.1:5931/';
 fs.mkdirSync('test-shots', { recursive: true });
 const b = await chromium.launch();
 const errors = [];

@@ -5,7 +5,7 @@ const req = createRequire(path.resolve(process.argv[2] || '.', 'package.json'));
 const { chromium } = req('playwright');
 const b = await chromium.launch();
 const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
-await p.goto(process.argv[3] || 'http://127.0.0.1:5471/');
+await p.goto(process.argv[3] || 'http://127.0.0.1:5931/');
 await p.evaluate(() => localStorage.setItem('hexlume.v1', JSON.stringify({ name: 'Glowbug', hue: 196, mode: 'classic', seenHow: true, best: {}, music: false, sfx: false })));
 await p.reload();
 await p.waitForTimeout(1000);

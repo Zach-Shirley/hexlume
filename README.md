@@ -31,10 +31,18 @@ Hex Territory.io is a territory game on a glowing hex field. You're an orb of li
   - **Rift:** two halves joined by three bridges.
   - **Atoll:** a ring, a central island and three causeways.
   - **Comb:** lots of little pits.
+  - **Star:** six sharp points.
+  - **Swirl:** three curling walls.
   - Pits count as enclosable: loop around one and you claim the land around it.
 - **Orb styles:** Glow and Halo are free. Star unlocks at 8% of the map, Gem at 15%, and Orbit at 25% or a Blitz win.
+- **Power-ups** float on open ground (you can turn them off in Game setup):
+  - **Boost:** 45% faster for 4 s.
+  - **Guard:** your trail can't be cut for 6 s.
+  - **Burst:** claims the hexes around you on the spot.
+  - Bots grab them too.
+- **Bot difficulty** (Easy, Normal or Hard) is set apart from arena size. It scales bot speed, reaction time, how hard they hunt you, how long your spawn shield lasts and how careful they are. Easy and Hard keep their own best scores.
 - A red pulse at the screen edge warns you when a rival is close to your trail.
-- Each arena and mode saves your best share of the map on your device. **Records** keeps your 10 best games, with name, arena, mode, map and date.
+- Each arena and mode saves your best share of the map on your device. **Records** keeps your best games (name, arena, mode, map, difficulty and date), with All, Endless, Blitz and Teams tabs.
 
 ## The bots
 
@@ -53,7 +61,7 @@ Each bot plans a loop (out, sideways, home). It heads home early when an enemy g
 
 ```
 npm install
-npm run dev        # http://127.0.0.1:5471
+npm run dev        # http://127.0.0.1:5931
 npm test
 npm run build      # base "/"
 BASE_PATH=/play/hexlume/ npm run build   # or: npx vite build --base=/play/hexlume/
@@ -74,7 +82,7 @@ Vite and TypeScript, drawn on a 2D canvas, with no runtime dependencies.
 
 ## Verification
 
-- `npm test` (16 tests):
+- `npm test` (20 tests):
   - hex grid round-trips;
   - a loop captures its trail and the inside;
   - trails aren't land until the loop closes;
@@ -82,7 +90,8 @@ Vite and TypeScript, drawn on a 2D canvas, with no runtime dependencies.
   - cutting a rival frees their land;
   - swallowing;
   - the spawn shield;
-  - every map (all six) is one connected piece with room to spawn;
+  - Guard, Boost, Burst and pickup collection;
+  - every map (all eight) is one connected piece with room to spawn;
   - teammates can't cut or rob each other;
   - a loop around the Crater pit claims the ring;
   - a 12-bot arena running 4 minutes with land counts that stay consistent.

@@ -109,3 +109,9 @@ export function sfxClick() {
   const a = ctx(); if (!a) return;
   tone(mtof(76), a.currentTime, 0.06, 'sine', 0.08, sfxBus, 0.002);
 }
+export function sfxPower(kind: 'boost' | 'guard' | 'burst') {
+  const a = ctx(); if (!a) return; const t = a.currentTime;
+  if (kind === 'boost') { const o = tone(300, t, 0.3, 'sawtooth', 0.1, sfxBus, 0.005, 2500); o.frequency.exponentialRampToValueAtTime(1200, t + 0.25); }
+  else if (kind === 'guard') { [76, 83, 88].forEach((n, i) => tone(mtof(n), t + i * 0.04, 0.5, 'sine', 0.12, sfxBus, 0.01)); }
+  else { noise(t, 0.25, 0.14, sfxBus, 500); [64, 71, 76, 83].forEach((n, i) => tone(mtof(n), t + i * 0.03, 0.3, 'triangle', 0.12, sfxBus)); }
+}

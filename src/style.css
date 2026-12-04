@@ -159,3 +159,16 @@ input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255, 61, 9
 .records .empty { display: block; text-align: center; color: var(--dim); font-size: 14px; }
 .board .r.team .n { font-weight: 800; }
 @media (max-height: 520px) and (min-width: 600px) { .records { max-height: 46vh; } .over-stack .btn { min-height: 38px; } }
+
+.field-row { display: grid; grid-template-columns: 3fr 2fr; gap: 8px; }
+.field-row .seg button { min-height: 40px; font-size: 14px; }
+.seg.four { grid-template-columns: repeat(4, 1fr); }
+.seg.four button { min-height: 38px; font-size: 13px; }
+.power { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(max(18px, env(safe-area-inset-bottom)) + 100px); font-size: 14px; font-weight: 800; padding: 3px 10px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); white-space: nowrap; }
+.maps { grid-template-columns: repeat(4, 1fr); }
+@media (max-height: 520px) and (min-width: 600px) {
+  .panel.wide h2 { font-size: 20px; }
+  .maps button { min-height: 0; padding: 3px 2px; font-size: 11px; }
+  .maps button canvas { width: 34px; height: 34px; }
+  .field-row .seg button, .seg button { min-height: 36px; }
+}

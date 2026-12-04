@@ -28,6 +28,8 @@ export interface Player {
   kills: number;
   bestPct: number;
   bornAt: number;
+  boostUntil: number; // power-up timers (game seconds)
+  shieldUntil: number;
   respawnAt: number;
   brain: BotBrain | null;
 }
@@ -35,7 +37,12 @@ export interface Player {
 export type GameEvent =
   | { type: 'capture'; id: number; cells: number[] }
   | { type: 'kill'; killer: number; victim: number; cause: Cause }
-  | { type: 'death'; id: number; cells: number[]; x: number; y: number };
+  | { type: 'death'; id: number; cells: number[]; x: number; y: number }
+  | { type: 'pickup'; id: number; kind: PowerKind; x: number; y: number };
+
+export type PowerKind = 'boost' | 'guard' | 'burst';
+export interface Pickup { kind: PowerKind; x: number; y: number; cell: number; born: number }
+export const POWER_TIME = { boost: 4, guard: 6 };
 
 export interface BotSpec { name: string; hue: number; personality: Personality; team?: number }
 
@@ -51,6 +58,8 @@ export interface GameOptions {
   huntYou?: number; // 0..1, how willing bots are to chase the human's trail
   youGrace?: number; // seconds after spawning before bots will hunt the human
   shield?: number; // seconds after spawning when the human's trail can't be cut
+  powerups?: boolean;
+  caution?: number; // multiplies every bot's caution (difficulty)
 }
 
 export function mulberry32(seed: number) {
@@ -94,7 +103,8 @@ export class Game {
   /** Teammates can't hurt or rob each other. */
   ally(a: Player, b: Player) { return a !== b && a.team >= 0 && a.team === b.team; }
 
-  shielded(p: Player) { return !p.isBot && this.time - p.bornAt < (this.opts.shield ?? 0); }
+  shielded(p: Player) { return (!p.isBot && this.time - p.bornAt < (this.opts.shield ?? 0)) || this.time < p.shieldUntil; }
+  boosted(p: Player) { return this.time < p.boostUntil; }
 
   get total() { return this.g.cells.length; }
   pct(p: Player) { return (p.land / this.total) * 100; }
@@ -104,7 +114,7 @@ export class Game {
       id: this.players.length, name, hue, color: hsl(hue), isBot, team, alive: false,
       skin: isBot ? Math.floor(this.rng() * 5) : this.opts.player?.skin ?? 0,
       x: 0, y: 0, heading: 0, target: null, speedMul: isBot ? this.opts.botSpeed ?? 0.96 : 1,
-      cell: -1, trail: [], path: [], land: 0, kills: 0, bestPct: 0, bornAt: 0, respawnAt: 0,
+      cell: -1, trail: [], path: [], land: 0, kills: 0, bestPct: 0, bornAt: 0, respawnAt: 0, boostUntil: 0, shieldUntil: 0,
       brain: personality ? makeBrain(personality, this.rng) : null,
     };
     this.players.push(p);
@@ -141,6 +151,7 @@ export class Game {
     }
     p.x = g.cx[best]; p.y = g.cy[best];
     p.cell = best; p.trail = []; p.path = []; p.alive = true; p.bornAt = this.time;
+    p.boostUntil = 0; p.shieldUntil = 0;
     p.heading = this.rng() * Math.PI * 2; p.target = null;
     if (p.brain) p.brain.state = 'home';
   }
@@ -163,6 +174,7 @@ export class Game {
       if (p.brain) botThink(this, p, dt);
       this.move(p, dt);
     }
+    if (this.opts.powerups) this.stepPickups();
     for (const p of this.players) if (p.alive) p.bestPct = Math.max(p.bestPct, this.pct(p));
   }
 
@@ -189,7 +201,7 @@ export class Game {
       const m = TURN * dt;
       p.heading += Math.max(-m, Math.min(m, d));
     }
-    const dist = SPEED * p.speedMul * dt;
+    const dist = SPEED * p.speedMul * (this.boosted(p) ? 1.45 : 1) * dt;
     let nx = p.x + Math.cos(p.heading) * dist, ny = p.y + Math.sin(p.heading) * dist;
     if (cellAt(g, nx, ny) < 0) {
       // Slide along the edge of the world: pick the nearest heading that stays inside.
@@ -289,6 +301,58 @@ export class Game {
     if (killer !== victim) killer.kills++;
     this.events.push({ type: 'kill', killer: killer.id, victim: victim.id, cause });
     this.events.push({ type: 'death', id: victim.id, cells: freed, x: victim.x, y: victim.y });
+  }
+
+  pickups: Pickup[] = [];
+  private pickupClock = 0;
+
+  /** Keep a few power-ups lying on open ground, and hand them to whoever touches one. */
+  stepPickups() {
+    const g = this.g;
+    const want = Math.max(3, Math.round(this.players.length * 0.45));
+    this.pickupClock -= 1 / 60;
+    if (this.pickups.length < want && this.pickupClock <= 0) {
+      this.pickupClock = 1.5;
+      for (let t = 0; t < 20; t++) {
+        const c = g.cells[Math.floor(this.rng() * g.cells.length)];
+        if (this.owner[c] !== -1 || this.trailOf[c] !== -1) continue;
+        if (this.pickups.some(k => Math.hypot(k.x - g.cx[c], k.y - g.cy[c]) < 6)) continue;
+        const r = this.rng();
+        this.pickups.push({ kind: r < 0.4 ? 'boost' : r < 0.7 ? 'guard' : 'burst', x: g.cx[c], y: g.cy[c], cell: c, born: this.time });
+        break;
+      }
+    }
+    for (let i = this.pickups.length - 1; i >= 0; i--) {
+      const k = this.pickups[i];
+      // Land that gets claimed under a power-up swallows it.
+      if (this.owner[k.cell] !== -1 && this.time - k.born > 0.5) { this.pickups.splice(i, 1); continue; }
+      for (const p of this.players) {
+        if (!p.alive || Math.hypot(p.x - k.x, p.y - k.y) > 0.95) continue;
+        this.pickups.splice(i, 1);
+        this.applyPower(p, k.kind);
+        this.events.push({ type: 'pickup', id: p.id, kind: k.kind, x: k.x, y: k.y });
+        break;
+      }
+    }
+  }
+
+  applyPower(p: Player, kind: PowerKind) {
+    if (kind === 'boost') p.boostUntil = this.time + POWER_TIME.boost;
+    else if (kind === 'guard') p.shieldUntil = this.time + POWER_TIME.guard;
+    else {
+      // Burst: claim a small hexagon around you on the spot (never a teammate's land or anyone's trail).
+      const gained: number[] = [];
+      for (const c of disk(this.g, p.cell, 2)) {
+        const o = this.owner[c];
+        if (o === p.id || this.trailOf[c] !== -1 || (o >= 0 && this.ally(this.players[o], p))) continue;
+        this.setOwner(c, p.id); gained.push(c);
+      }
+      if (p.trail.length && this.owner[p.cell] === p.id) this.capture(p); // a burst at the edge of home closes your loop
+      else {
+        this.events.push({ type: 'capture', id: p.id, cells: gained });
+        for (const o of this.players) if (o.alive && o !== p && o.land <= 0 && !this.ally(o, p)) this.kill(o, p, 'swallowed');
+      }
+    }
   }
 
   /** Share of the map held by a team. */
