@@ -136,9 +136,11 @@ function paintMenu() {
   if (!skinOpen(save.skin)) save.skin = 0;
   skinsEl.querySelectorAll<HTMLButtonElement>('button').forEach((b, i) => {
     b.setAttribute('aria-pressed', String(i === save.skin)); b.classList.toggle('locked', !skinOpen(i));
+    b.lastChild!.textContent = (skinOpen(i) ? '' : '🔒 ') + SKINS[i].name;
     b.title = skinOpen(i) ? SKINS[i].name : `Locked: reach ${SKINS[i].unlock}%`;
   });
   paintSkins(performance.now() / 1000);
+  if (!$('skin-hint').textContent) $('skin-hint').textContent = SKINS.some((_, i) => !skinOpen(i)) ? 'Tap a 🔒 style to see how to unlock it.' : '';
   $('setup-sum').textContent = `${MODES[mode].label} · ${MAPS[save.map].name} · ${kind === 'blitz' ? 'Blitz 3:00' : 'Endless'}`;
   const best = save.best[bestKey()];
   $('best').textContent = best ? `Best in ${MODES[mode].label}${kind === 'blitz' ? ' Blitz' : ''}: ${fmtPct(best)}% of the map` : kind === 'blitz' ? 'Own the most land when the clock hits zero.' : 'Light up as much of the map as you can.';
@@ -345,8 +347,9 @@ function gameOver(cause: string) {
   if (record) save.best[key] = final;
   let place = 0;
   if (blitz) {
-    const order = game.players.slice().sort((a, b) => (b.alive ? b.land : 0) - (a.alive ? a.land : 0));
-    place = order.indexOf(you) + 1;
+    // Same ranking as the HUD board: living players by land; a popped player counts as 0.
+    const mine = you.alive ? you.land : 0;
+    place = 1 + game.players.filter(o => o !== you && o.alive && o.land > mine).length;
     if (place === 1) save.blitzWins++;
   }
   persist();

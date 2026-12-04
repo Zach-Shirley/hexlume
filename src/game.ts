@@ -220,6 +220,7 @@ export class Game {
     // Two heads in one cell: whoever stands on their own land wins, otherwise the longer trail loses.
     for (const o of this.players) {
       if (o === p || !o.alive || o.cell !== c) continue;
+      if (this.shielded(o) || this.shielded(p)) continue; // the spawn shield covers bumps too
       if (this.owner[c] === p.id) this.kill(o, p, 'crash');
       else if (this.owner[c] === o.id) { this.kill(p, o, 'crash'); return; }
       else if (o.trail.length > p.trail.length) this.kill(o, p, 'crash');

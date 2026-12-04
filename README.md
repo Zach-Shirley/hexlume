@@ -14,7 +14,7 @@ Hex Territory.io is a territory game on a glowing hex field. You're an orb of li
 - **Mouse:** point where you want to go.
 - **Touch:** drag anywhere on the screen like a joystick.
 - Close a loop to claim everything inside it. Small loops are safe. Big loops grab more, but your trail is out there longer.
-- When you spawn, a dashed ring shields your trail for a few seconds (15 in Chill, 10 in Classic, 6 in Frenzy). Use it to grab land fast.
+- When you spawn, a dashed ring shields your trail (and stops bumps) for a few seconds (15 in Chill, 10 in Classic, 6 in Frenzy). Use it to grab land fast.
 - Cut a rival's trail to pop them. Their land goes free. If you swallow all of someone's land with a loop, they pop too.
 - **Arenas:**
   - **Chill:** 8 slower bots.
@@ -88,6 +88,7 @@ Vite and TypeScript, drawn on a 2D canvas, with no runtime dependencies.
   - New players were cut within seconds in Classic and Frenzy. That led to the spawn shield, a later start for bot hunting, and bots that steer around your trail in Chill and Classic.
   - The landscape-phone menu didn't fit. It now uses a two-column layout.
   - The sound toggles now say On or Off.
+- A Haiku agent play-tested v1.1 on the live site and said ship. Fixes for its notes shipped: Blitz placing now matches the HUD board, the shield also stops head-on bumps, and locked styles show a 🔒.
 - Not tested: real phones, and how the music sounds on phone speakers.
 
 ## Known limitations
