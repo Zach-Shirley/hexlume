@@ -128,6 +128,7 @@ describe('teams', () => {
     g.trailOf[c] = ally.id; ally.trail.push(c);
     you.x = g.g.cx[c]; you.y = g.g.cy[c]; you.cell = c; g.enter(you, c);
     expect(ally.alive).toBe(true);
+    expect(g.trailOf[c]).toBe(ally.id); // crossing a teammate's trail doesn't take it over
     g.trailOf[c] = foe.id; foe.trail = [c];
     you.x = g.g.cx[c]; you.y = g.g.cy[c]; you.cell = c; g.enter(you, c);
     expect(foe.alive).toBe(false);

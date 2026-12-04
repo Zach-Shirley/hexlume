@@ -93,11 +93,13 @@ Vite and TypeScript, drawn on a 2D canvas, with no runtime dependencies.
   - The landscape-phone menu didn't fit. It now uses a two-column layout.
   - The sound toggles now say On or Off.
 - A Haiku agent play-tested v1.1 on the live site and said ship. Fixes for its notes shipped: Blitz placing now matches the HUD board, the shield also stops head-on bumps, and locked styles show a 🔒.
+- A final Haiku play-test of v1.2 (Teams, Records, Atoll, Comb) found that crossing a teammate's trail took the trail over. Teammate trails now stay with their owner. Team names on the phone board no longer get cut off, and Teams records are labelled as your own share.
 - Not tested: real phones, and how the music sounds on phone speakers.
 
 ## Known limitations
 
 - Bots only. There is no online multiplayer yet.
+- In Teams, your own play counts: `scripts/teamsim.ts` shows bot-only teams come out even, so a team with an idle player falls behind.
 - Best scores are stored per device (localStorage).
 
 ## Story

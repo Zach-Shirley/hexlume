@@ -147,7 +147,7 @@ let lastRec: Rec | null = null;
 function showRecords(back: string) {
   const list = $('records-list');
   const recs = save.records || [];
-  list.innerHTML = recs.length ? recs.map((r, i) => `<li class="${r === lastRec ? 'new' : ''}"><span class="rk">${i + 1}</span><span class="nm">${esc(r.n)}</span><span class="pc">${fmtPct(r.p)}%</span><span class="dt">${MODES[r.m]?.label ?? ''} · ${(KIND_LABEL[r.k] ?? '').replace(' 3:00', '')} · ${MAPS[r.map]?.name ?? ''} · ${new Date(r.d).toLocaleDateString()}</span></li>`).join('')
+  list.innerHTML = recs.length ? recs.map((r, i) => `<li class="${r === lastRec ? 'new' : ''}"><span class="rk">${i + 1}</span><span class="nm">${esc(r.n)}</span><span class="pc">${fmtPct(r.p)}%</span><span class="dt">${MODES[r.m]?.label ?? ''} · ${(KIND_LABEL[r.k] ?? '').replace(' 3:00', '')}${r.k === 'teams' ? ' (your own share)' : ''} · ${MAPS[r.map]?.name ?? ''} · ${new Date(r.d).toLocaleDateString()}</span></li>`).join('')
     : '<li class="empty" style="display:block">No games yet. Go light up the map!</li>';
   recordsBack = back; show('records');
 }
@@ -301,7 +301,7 @@ function paintHud() {
     $('rank').textContent = `Team #${order.indexOf(you.team) + 1}${you.alive ? '' : ' · out'}`;
     order.forEach((t, i) => {
       const c = `hsl(${th[t]} 85% 58%)`;
-      html += `<div class="r team${t === you.team ? ' you' : ''}"><span class="dot" style="background:${c};color:${c}"></span><span class="n">${i + 1}. Team ${hueName(th[t])}</span><span class="v">${fmtPct(game.teamPct(t))}%</span></div>`;
+      html += `<div class="r team${t === you.team ? ' you' : ''}"><span class="dot" style="background:${c};color:${c}"></span><span class="n">${i + 1}. ${hueName(th[t])}</span><span class="v">${fmtPct(game.teamPct(t))}%</span></div>`;
     });
     html += '<div class="sep"></div>';
     const top = rank.slice(0, 3);
