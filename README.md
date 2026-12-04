@@ -1,12 +1,12 @@
-# Hexlume
+# Hex Territory.io
 
 **Status: v1.0 (December 2026).** Playable on desktop and phones, installable, plays offline.
 
-Hexlume is a territory game on a glowing hex field. You're an orb of light. Leave your land and you draw a trail behind you. Loop back home and the trail, plus every hex inside the loop, lights up in your colour. Touch a rival's trail and they pop. But if anyone touches yours, or you cross it yourself, you pop instead. Your score is the share of the map that glows in your colour.
+Hex Territory.io is a territory game on a glowing hex field. You're an orb of light. Leave your land and you draw a trail behind you. Loop back home and the trail, plus every hex inside the loop, lights up in your colour. Touch a rival's trail and they pop. But if anyone touches yours, or you cross it yourself, you pop instead. Your score is the share of the map that glows in your colour.
 
-**Play:** https://hexlume.vercel.app · also in the [Foundry Arcade](https://foundry-arcade.vercel.app)
+**Play:** https://zach-shirley.github.io/hexlume/ (mirror: https://hexlume.vercel.app) · also in the [Foundry Arcade](https://foundry-arcade.vercel.app)
 
-![Hexlume: claiming land on the hex field](docs/screenshot.png)
+![Hex Territory.io: claiming land on the hex field](docs/screenshot.png)
 
 ## How to play
 
@@ -14,6 +14,7 @@ Hexlume is a territory game on a glowing hex field. You're an orb of light. Leav
 - **Mouse:** point where you want to go.
 - **Touch:** drag anywhere on the screen like a joystick.
 - Close a loop to claim everything inside it. Small loops are safe. Big loops grab more, but your trail is out there longer.
+- When you spawn, a dashed ring shields your trail for a few seconds (15 in Chill, 10 in Classic, 6 in Frenzy). Use it to grab land fast.
 - Cut a rival's trail to pop them. Their land goes free. If you swallow all of someone's land with a loop, they pop too.
 - **Arenas:**
   - **Chill:** 8 slower bots.
@@ -29,6 +30,8 @@ Every bot has a personality:
 - **Builders** make medium loops.
 - **Hunters** chase any trail they can reach before its owner gets home.
 - **Reckless** bots go for huge loops and often pay for it.
+
+Arenas also set how hard bots hunt you. Chill and Classic bots steer around your trail unless they're hunting, and nobody hunts you right after you spawn.
 
 Each bot plans a loop (out, sideways, home). It heads home early when an enemy gets near its trail, and it steers around its own trail and the world's edge. Popped bots respawn a few seconds later, sometimes under a new name.
 
@@ -57,17 +60,21 @@ Vite and TypeScript, drawn on a 2D canvas, with no runtime dependencies.
 
 ## Verification
 
-- `npm test` (7 tests):
+- `npm test` (8 tests):
   - hex grid round-trips;
   - a loop captures its trail and the inside;
   - trails aren't land until the loop closes;
   - crossing your own trail;
   - cutting a rival frees their land;
   - swallowing;
+  - the spawn shield;
   - a 12-bot arena running 4 minutes with land counts that stay consistent.
 - `scripts/sim.ts` is a bot balance probe. Bots live about 30 to 60 seconds on average, and reckless bots live less.
 - Headless Chromium (`scripts/smoke.mjs`) checked desktop, a 375 px phone and 812×375 landscape, with no horizontal scroll and no console errors.
-- A separate AI agent play-tested the live site in a browser.
+- A separate AI agent (Sonnet) play-tested the live site in a browser. Fixes for its findings shipped:
+  - New players were cut within seconds in Classic and Frenzy. That led to the spawn shield, a later start for bot hunting, and bots that steer around your trail in Chill and Classic.
+  - The landscape-phone menu didn't fit. It now uses a two-column layout.
+  - The sound toggles now say On or Off.
 - Not tested: real phones, and how the music sounds on phone speakers.
 
 ## Known limitations
@@ -77,6 +84,6 @@ Vite and TypeScript, drawn on a 2D canvas, with no runtime dependencies.
 
 ## Story
 
-Part of Foundry's set of original takes on well-known genres for the Foundry Arcade, a hub of browser games aimed at roughly 11 to 13 year olds. Claiming land by looping a trail is a familiar .io idea. Hexlume's own pieces are the hex field, the light-orb look, the bot personalities, the arenas and the music.
+Part of Foundry's set of original takes on well-known genres for the Foundry Arcade, a hub of browser games aimed at roughly 11 to 13 year olds. Claiming land by looping a trail is a familiar .io idea. Hex Territory.io's own pieces are the hex field, the light-orb look, the bot personalities, the arenas and the music.
 
 All rights reserved; source is public to read.

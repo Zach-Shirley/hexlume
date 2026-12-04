@@ -4,13 +4,13 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
     <meta name="theme-color" content="#0b0710" />
-    <meta name="description" content="Hexlume: glide out of your glowing hex land, draw a trail of light and loop back to claim everything inside. Cut rivals' trails, dodge theirs, and light up the whole map." />
-    <meta property="og:title" content="Hexlume" />
+    <meta name="description" content="Hex Territory.io: glide out of your glowing hex land, draw a trail of light and loop back to claim everything inside. Cut rivals' trails, dodge theirs, and light up the whole map." />
+    <meta property="og:title" content="Hex Territory.io" />
     <meta property="og:description" content="Draw a loop of light, claim the hexes inside, and light up the whole map before the other orbs cut you off." />
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="icon-192.png" />
     <link rel="manifest" href="manifest.webmanifest" />
-    <title>Hexlume</title>
+    <title>Hex Territory.io</title>
   </head>
   <body>
     <canvas id="scene"></canvas>
@@ -31,10 +31,11 @@
     <div class="stick" id="stick" hidden><div class="knob" id="knob"></div></div>
 
     <section class="overlay" id="menu">
-      <div class="panel">
+      <div class="panel wide">
+        <div class="col">
         <div class="logo-wrap">
           <svg class="logo-hex" viewBox="-1.1 -1.1 2.2 2.2" aria-hidden="true"><path d="M0.866 0.5 L0 1 L-0.866 0.5 L-0.866 -0.5 L0 -1 L0.866 -0.5 Z" /></svg>
-          <h1 class="logo">Hex<span>lume</span></h1>
+          <h1 class="logo">Hex <span>Territory</span><small>.io</small></h1>
         </div>
         <p class="tag">Draw a loop of light. Claim everything inside. Don't get cut.</p>
         <label class="field">
@@ -45,6 +46,8 @@
           <span>Your glow</span>
           <div class="swatches" id="swatches"></div>
         </div>
+        </div>
+        <div class="col">
         <div class="field">
           <span>Arena</span>
           <div class="seg" id="modes">
@@ -60,11 +63,13 @@
           <button class="btn small" id="sfx-btn" type="button" aria-pressed="true">🔊 Sound</button>
         </div>
         <p class="best" id="best"></p>
+        </div>
       </div>
     </section>
 
     <section class="overlay" id="how" hidden>
-      <div class="panel">
+      <div class="panel wide">
+        <div class="col">
         <h2>How to play</h2>
         <ol class="how">
           <li><b>Leave your land</b> and you draw a glowing trail behind you.</li>
@@ -72,14 +77,18 @@
           <li><b>Cut a rival's trail</b> by touching it, and they pop. Their land goes free.</li>
           <li><b>Guard your own trail.</b> If anyone touches it, or you cross it yourself, you pop.</li>
           <li>Your score is how much of the map glows in your colour. Climb the board!</li>
+          <li><b>New-glow shield:</b> for your first few seconds a dashed ring keeps your trail safe. Use it to grab land fast.</li>
         </ol>
+        </div>
+        <div class="col">
         <div class="keys">
           <div><b>Keyboard</b> Arrow keys or W A S D to steer · P or Esc to pause</div>
           <div><b>Mouse</b> Point where you want to go</div>
           <div><b>Touch</b> Drag anywhere on the screen like a joystick</div>
         </div>
-        <p class="hint">Tip: small loops are safe. Big loops grab more, but your trail is out there longer.</p>
+        <p class="hint">Turn wide: crossing your own trail pops you too. Small loops are safe. Big loops grab more, but your trail is out there longer.</p>
         <button class="btn primary" id="how-close" type="button">Got it</button>
+        </div>
       </div>
     </section>
 

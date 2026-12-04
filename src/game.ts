@@ -1,4 +1,4 @@
-// Hexlume rules, apart from drawing. Fixed-step simulation over a hex grid.
+// Hex Territory.io rules, apart from drawing. Fixed-step simulation over a hex grid.
 import { Grid, makeGrid, cellAt, disk } from './hex';
 import { BotBrain, makeBrain, botThink, Personality } from './bot';
 
@@ -47,6 +47,7 @@ export interface GameOptions {
   respawn?: boolean;
   huntYou?: number; // 0..1, how willing bots are to chase the human's trail
   youGrace?: number; // seconds after spawning before bots will hunt the human
+  shield?: number; // seconds after spawning when the human's trail can't be cut
 }
 
 export function mulberry32(seed: number) {
@@ -85,6 +86,9 @@ export class Game {
     }
     for (const b of opts.bots) this.addPlayer(b.name, b.hue, true, b.personality);
   }
+
+  /** A freshly spawned human's trail is safe for a few seconds. */
+  shielded(p: Player) { return !p.isBot && this.time - p.bornAt < (this.opts.shield ?? 0); }
 
   get total() { return this.g.cells.length; }
   pct(p: Player) { return (p.land / this.total) * 100; }
@@ -204,7 +208,7 @@ export class Game {
       if (t === p.id) {
         const pos = p.trail.lastIndexOf(c);
         if (pos < p.trail.length - SAFE_TAIL) { this.kill(p, p, 'self'); return; }
-      } else {
+      } else if (!this.shielded(this.players[t])) {
         this.kill(this.players[t], p, 'cut');
       }
     }

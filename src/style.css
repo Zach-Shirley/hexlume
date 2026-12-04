@@ -48,12 +48,14 @@ body { touch-action: none; user-select: none; -webkit-user-select: none; }
 
 .overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; background: radial-gradient(ellipse at center, rgba(30, 8, 20, 0.55), rgba(4, 2, 6, 0.88)); overflow-y: auto; z-index: 5; }
 .overlay.soft { background: radial-gradient(ellipse at center, rgba(30, 8, 20, 0.35), rgba(4, 2, 6, 0.7)); }
+.panel .col { display: contents; }
 .panel { width: min(100%, 420px); margin: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 26px; padding: 26px 22px 22px; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6), 0 0 60px rgba(255, 61, 99, 0.08) inset; backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); display: flex; flex-direction: column; gap: 12px; animation: rise 0.35s ease; }
 @keyframes rise { from { opacity: 0; transform: translateY(14px) scale(0.98); } }
 .logo-wrap { position: relative; display: flex; justify-content: center; align-items: center; height: 84px; }
 .logo-hex { position: absolute; width: 96px; height: 96px; fill: none; stroke: var(--accent); stroke-width: 0.06; stroke-linejoin: round; filter: drop-shadow(0 0 12px var(--accent)); opacity: 0.55; animation: spin 18s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.logo { position: relative; margin: 0; font-size: 50px; font-weight: 900; letter-spacing: -0.04em; text-shadow: 0 0 30px rgba(255, 61, 99, 0.5); }
+.logo { position: relative; margin: 0; font-size: 42px; white-space: nowrap; font-weight: 900; letter-spacing: -0.04em; text-shadow: 0 0 30px rgba(255, 61, 99, 0.5); }
+.logo small { font-size: 0.55em; color: var(--dim); margin-left: 1px; }
 .logo span { background: linear-gradient(90deg, var(--accent), var(--accent2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .tag { margin: 0 0 4px; text-align: center; color: var(--dim); font-size: 14px; }
 h2 { margin: 0; text-align: center; font-size: 30px; letter-spacing: -0.03em; }
@@ -91,13 +93,30 @@ input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255, 61, 9
   .board { min-width: 0; width: 148px; font-size: 12px; padding: 6px 8px; }
   .board .r .n { max-width: 80px; }
   #mini { width: 92px; height: 92px; }
-  .logo { font-size: 42px; }
+  .logo { font-size: 32px; }
   .panel { padding: 20px 16px 16px; gap: 10px; }
 }
 @media (max-height: 520px) {
   .board .r:nth-child(n + 4):not(.you) { display: none; }
   #mini { display: none; }
-  .logo-wrap { height: 56px; } .logo-hex { width: 64px; height: 64px; } .logo { font-size: 36px; }
+  .logo-wrap { height: 56px; } .logo-hex { width: 64px; height: 64px; } .logo { font-size: 30px; }
   .tag { display: none; }
 }
 ::-webkit-scrollbar { width: 8px; } ::-webkit-scrollbar-thumb { background: rgba(255, 61, 99, 0.4); border-radius: 8px; } ::-webkit-scrollbar-track { background: transparent; }
+
+/* Short landscape phones: menu and how-to go side by side so Play and Got it stay on screen. */
+@media (max-height: 520px) and (min-width: 600px) {
+  .overlay { padding: 8px; align-items: center; }
+  .panel.wide { width: min(100%, 760px); display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 14px 16px; }
+  .panel.wide .col { display: flex; flex-direction: column; gap: 8px; justify-content: center; }
+  .panel { padding: 14px 16px; gap: 8px; }
+  .field { gap: 4px; }
+  input { padding: 8px 12px; font-size: 15px; }
+  .btn { min-height: 42px; padding: 9px 12px; }
+  .btn.primary { font-size: 17px; }
+  .seg button { min-height: 42px; padding: 4px; }
+  .swatches button { width: 32px; height: 32px; }
+  .how { font-size: 13px; gap: 4px; }
+  h2 { font-size: 24px; }
+  .keys { font-size: 12px; padding: 8px 10px; }
+}

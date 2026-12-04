@@ -5,10 +5,10 @@ import { Renderer } from './render';
 import * as audio from './audio';
 
 type Mode = 'chill' | 'classic' | 'frenzy';
-const MODES: Record<Mode, { label: string; radius: number; mix: [Personality, number][]; speed: number; think: number; huntYou: number; grace: number }> = {
-  chill: { label: 'Chill', radius: 28, mix: [['timid', 3], ['builder', 3], ['hunter', 1], ['reckless', 1]], speed: 0.9, think: 0.17, huntYou: 0.25, grace: 20 },
-  classic: { label: 'Classic', radius: 31, mix: [['timid', 3], ['builder', 3], ['hunter', 3], ['reckless', 2]], speed: 0.96, think: 0.12, huntYou: 0.6, grace: 12 },
-  frenzy: { label: 'Frenzy', radius: 34, mix: [['timid', 3], ['builder', 4], ['hunter', 5], ['reckless', 3]], speed: 1, think: 0.09, huntYou: 1, grace: 6 },
+const MODES: Record<Mode, { label: string; radius: number; mix: [Personality, number][]; speed: number; think: number; huntYou: number; grace: number; shield: number }> = {
+  chill: { label: 'Chill', radius: 28, mix: [['timid', 3], ['builder', 3], ['hunter', 1], ['reckless', 1]], speed: 0.9, think: 0.17, huntYou: 0.25, grace: 20, shield: 15 },
+  classic: { label: 'Classic', radius: 31, mix: [['timid', 3], ['builder', 3], ['hunter', 3], ['reckless', 2]], speed: 0.96, think: 0.12, huntYou: 0.6, grace: 14, shield: 10 },
+  frenzy: { label: 'Frenzy', radius: 34, mix: [['timid', 3], ['builder', 4], ['hunter', 5], ['reckless', 3]], speed: 1, think: 0.09, huntYou: 1, grace: 8, shield: 6 },
 };
 const NAMES = ['Zappy', 'Nova', 'Pixel', 'Comet', 'Blitz', 'Echo', 'Mochi', 'Rocket', 'Glimmer', 'Juno', 'Orbit', 'Ziggy', 'Flare', 'Sprocket', 'Kiwi', 'Volt', 'Nimbus', 'Dash', 'Luna', 'Taco', 'Boop', 'Quasar', 'Fizz', 'Ember', 'Wisp', 'Turbo', 'Pebble', 'Halo', 'Sparky', 'Noodle', 'Pogo', 'Astro'];
 const HUES = [350, 18, 42, 80, 140, 172, 196, 220, 255, 280, 305, 328];
@@ -43,7 +43,7 @@ function newGame(mode: Mode, withPlayer: boolean): Game {
   const m = MODES[mode];
   const { bots, spare } = makeBots(mode, withPlayer ? save.hue : null);
   const g = new Game({
-    radius: m.radius, bots, botSpeed: m.speed, botThink: m.think, huntYou: m.huntYou, youGrace: m.grace,
+    radius: m.radius, bots, botSpeed: m.speed, botThink: m.think, huntYou: m.huntYou, youGrace: m.grace, shield: m.shield,
     player: withPlayer ? { name: save.name.trim() || 'You', hue: save.hue } : null,
   });
   g.setSpareNames(spare);
@@ -88,8 +88,8 @@ function paintMenu() {
   document.querySelectorAll<HTMLButtonElement>('#modes button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
   const best = save.best[mode];
   $('best').textContent = best ? `Best in ${MODES[mode].label}: ${fmtPct(best)}% of the map` : 'Light up as much of the map as you can.';
-  for (const id of ['music-btn', 'music-btn2']) $(id).setAttribute('aria-pressed', String(save.music));
-  for (const id of ['sfx-btn', 'sfx-btn2']) $(id).setAttribute('aria-pressed', String(save.sfx));
+  for (const id of ['music-btn', 'music-btn2']) { $(id).setAttribute('aria-pressed', String(save.music)); $(id).textContent = save.music ? '♪ Music: On' : '♪ Music: Off'; }
+  for (const id of ['sfx-btn', 'sfx-btn2']) { $(id).setAttribute('aria-pressed', String(save.sfx)); $(id).textContent = save.sfx ? '🔊 Sound: On' : '🔇 Sound: Off'; }
 }
 paintMenu();
 
@@ -126,6 +126,7 @@ function start() {
   keyHeading = null; game.you!.target = null;
   $('hud').hidden = false; $('feed').innerHTML = '';
   show(null);
+  feed(`🛡️ Shield on for ${MODES[mode].shield}s. Grab land fast!`);
 }
 
 function toMenu() {

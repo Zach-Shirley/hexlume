@@ -1,6 +1,6 @@
 {
-  "name": "Hexlume",
-  "short_name": "Hexlume",
+  "name": "Hex Territory.io",
+  "short_name": "Hex Territory",
   "description": "Draw loops of light, claim the hexes inside, and light up the whole map.",
   "start_url": "./",
   "scope": "./",

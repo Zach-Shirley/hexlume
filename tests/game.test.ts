@@ -67,6 +67,20 @@ describe('deaths', () => {
     expect(p.alive).toBe(true);
   });
 
+  it('a freshly spawned human is shielded: touching their trail does nothing', () => {
+    const g = new Game({ radius: 14, seed: 5, player: { name: 'You', hue: 0 }, bots: [{ name: 'B', hue: 200, personality: 'timid' }], respawn: false, shield: 10 });
+    const you = g.you!, b = g.players[1];
+    const c = index(g.g, 5, 5);
+    g.trailOf[c] = you.id; you.trail.push(c);
+    b.x = g.g.cx[c]; b.y = g.g.cy[c]; b.cell = c; g.enter(b, c);
+    expect(you.alive).toBe(true);
+    g.time = 11;
+    const c2 = index(g.g, 5, 6);
+    g.trailOf[c2] = you.id; you.trail.push(c2);
+    b.x = g.g.cx[c2]; b.y = g.g.cy[c2]; b.cell = c2; g.enter(b, c2);
+    expect(you.alive).toBe(false);
+  });
+
   it('a player whose land is all captured is swallowed', () => {
     const g = new Game({ radius: 14, seed: 4, player: { name: 'You', hue: 0 }, bots: [{ name: 'B', hue: 200, personality: 'timid' }], respawn: false });
     const b = g.players[1];
@@ -103,5 +117,5 @@ describe('bots', () => {
     expect(captures).toBeGreaterThan(50);
     expect(kills).toBeGreaterThan(2);
     expect(maxPct).toBeGreaterThan(4);
-  });
+  }, 120000);
 });

@@ -169,6 +169,10 @@ export function steer(game: Game, p: Player, want: number): number {
       const c = cellAt(g, x, y);
       if (c < 0) { score -= 30 / s; break; }
       if (game.trailOf[c] === p.id && !recent.has(c)) { score -= 60 / s; break; }
+      const o = game.trailOf[c];
+      if (o >= 0 && o !== p.id && p.brain!.state !== 'hunt' && !game.players[o].isBot) {
+        score -= (game.shielded(game.players[o]) ? 40 : 25 * (1 - (game.opts.huntYou ?? 1))) / s;
+      }
     }
     if (score > bestScore) { bestScore = score; best = h; }
   }

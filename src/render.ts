@@ -202,6 +202,14 @@ export class Renderer {
       ctx.lineTo(x + Math.cos(p.heading + 0.5) * r * 1.08, y + Math.sin(p.heading + 0.5) * r * 1.08);
       ctx.lineTo(x + Math.cos(p.heading - 0.5) * r * 1.08, y + Math.sin(p.heading - 0.5) * r * 1.08);
       ctx.closePath(); ctx.fill();
+      if (game.shielded(p)) {
+        const left = (game.opts.shield ?? 0) - (game.time - p.bornAt);
+        const blink = left < 2 ? (Math.sin(now * 20) > 0 ? 1 : 0.2) : 1;
+        ctx.strokeStyle = `hsla(${p.hue} 100% 85% / ${0.55 * blink})`; ctx.lineWidth = 0.1;
+        ctx.setLineDash([0.35, 0.25]); ctx.lineDashOffset = -now * 1.5;
+        ctx.beginPath(); ctx.arc(x, y, r + 0.55, 0, Math.PI * 2); ctx.stroke();
+        ctx.setLineDash([]);
+      }
       if (p === game.you) {
         ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 0.08;
         ctx.beginPath(); ctx.arc(x, y, r + 0.18 + pulse * 0.05, 0, Math.PI * 2); ctx.stroke();
