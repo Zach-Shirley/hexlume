@@ -1,6 +1,6 @@
 # Hex Territory.io
 
-**Status: v1.0 (December 2026).** Playable on desktop and phones, installable, plays offline.
+**Status: v1.4 (December 2026).** Playable on desktop and phones, installable, plays offline.
 
 Hex Territory.io is a territory game on a glowing hex field. You're an orb of light. Leave your land and you draw a trail behind you. Loop back home and the trail, plus every hex inside the loop, lights up in your colour. Touch a rival's trail and they pop. But if anyone touches yours, or you cross it yourself, you pop instead. Your score is the share of the map that glows in your colour.
 
@@ -34,7 +34,8 @@ Hex Territory.io is a territory game on a glowing hex field. You're an orb of li
   - **Star:** six sharp points.
   - **Swirl:** three curling walls.
   - Pits count as enclosable: loop around one and you claim the land around it.
-- **Orb styles:** Glow and Halo are free. Star unlocks at 8% of the map, Gem at 15%, and Orbit at 25% or a Blitz win.
+- **Daily challenges:** the menu shows three missions for today (easy, medium, hard), the same for everyone on that date. Examples: cut 3 rivals in one game, claim 60 hexes with one loop, stay alive for 90 seconds, win a Blitz or Teams round. Progress counts from any arena or mode, and a toast pops the moment you finish one.
+- **Orb styles:** Glow and Halo are free. Star unlocks at 8% of the map, Gem at 15%, Orbit at 25% or a Blitz win, and Comet after 6 daily challenges.
 - **Power-ups** float on open ground (you can turn them off in Game setup):
   - **Boost:** 45% faster for 4 s.
   - **Guard:** your trail can't be cut for 6 s.
@@ -82,7 +83,7 @@ Vite and TypeScript, drawn on a 2D canvas, with no runtime dependencies.
 
 ## Verification
 
-- `npm test` (20 tests):
+- `npm test` (22 tests):
   - hex grid round-trips;
   - a loop captures its trail and the inside;
   - trails aren't land until the loop closes;
@@ -94,7 +95,8 @@ Vite and TypeScript, drawn on a 2D canvas, with no runtime dependencies.
   - every map (all eight) is one connected piece with room to spawn;
   - teammates can't cut or rob each other;
   - a loop around the Crater pit claims the ring;
-  - a 12-bot arena running 4 minutes with land counts that stay consistent.
+  - a 12-bot arena running 4 minutes with land counts that stay consistent;
+  - daily challenges are the same for a given date, three different kinds, and score a game correctly.
 - `scripts/sim.ts` is a bot balance probe. Bots live about 30 to 60 seconds on average, and reckless bots live less.
 - Headless Chromium (`scripts/smoke.mjs`) checked desktop, a 375 px phone and 812×375 landscape, with no horizontal scroll and no console errors.
 - A separate AI agent (Sonnet) play-tested the live site in a browser. Fixes for its findings shipped:
@@ -104,6 +106,7 @@ Vite and TypeScript, drawn on a 2D canvas, with no runtime dependencies.
 - A Haiku agent play-tested v1.1 on the live site and said ship. Fixes for its notes shipped: Blitz placing now matches the HUD board, the shield also stops head-on bumps, and locked styles show a 🔒.
 - A final Haiku play-test of v1.2 (Teams, Records, Atoll, Comb) found that crossing a teammate's trail took the trail over. Teammate trails now stay with their owner. Team names on the phone board no longer get cut off, and Teams records are labelled as your own share.
 - A final Haiku play-test of v1.3 (power-ups, difficulty, Star, Swirl, records tabs) found two problems, both fixed. A rival crossing a Guard-protected trail used to take that cell over. And a stale game-over timer could, in principle, fire into the next game.
+- v1.4 daily challenges were checked in headless Chromium: the menu and setup fit at 1280×800, 375×667, 360×640 and 812×375; finishing a mission mid-game shows a toast, the game-over screen lists it, and it's saved.
 - Not tested: real phones, and how the music sounds on phone speakers.
 
 ## Known limitations

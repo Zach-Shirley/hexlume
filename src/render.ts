@@ -326,6 +326,7 @@ export const SKINS = [
   { name: 'Star', unlock: 8 },
   { name: 'Gem', unlock: 15 },
   { name: 'Orbit', unlock: 25 },
+  { name: 'Comet', unlock: 999 }, // unlocked by daily challenges, not by share
 ];
 
 /** Draw an orb body in one of the skin styles. */
@@ -358,7 +359,22 @@ export function drawOrb(ctx: CanvasRenderingContext2D, skin: number, hue: number
     ctx.fillStyle = `hsla(${hue} 100% 95% / 0.8)`; ctx.beginPath(); ctx.arc(x - r * 0.25, y - r * 0.3, r * 0.18, 0, Math.PI * 2); ctx.fill();
     return;
   }
+  if (skin === 5) { // Comet: a bright head with a flickering tail streaming behind it
+    const bx = -Math.cos(heading), by = -Math.sin(heading), px = -by, py = bx, L = r * 2.3, w = Math.sin(now * 11) * r * 0.12;
+    const tail = ctx.createLinearGradient(x, y, x + bx * L, y + by * L);
+    tail.addColorStop(0, `hsla(${hue} 100% 72% / 0.95)`); tail.addColorStop(1, `hsla(${hue + 35} 100% 60% / 0)`);
+    ctx.fillStyle = tail; ctx.beginPath();
+    ctx.moveTo(x + px * r * 0.95, y + py * r * 0.95);
+    ctx.quadraticCurveTo(x + bx * L * 0.5 + px * (r * 0.75 + w), y + by * L * 0.5 + py * (r * 0.75 + w), x + bx * L, y + by * L);
+    ctx.quadraticCurveTo(x + bx * L * 0.5 - px * (r * 0.75 - w), y + by * L * 0.5 - py * (r * 0.75 - w), x - px * r * 0.95, y - py * r * 0.95);
+    ctx.closePath(); ctx.fill();
+    for (let k = 0; k < 3; k++) {
+      const t = (now * 1.7 + k / 3) % 1, sx = x + bx * L * t + px * Math.sin(now * 5 + k * 2) * r * 0.4 * (1 - t), sy = y + by * L * t + py * Math.sin(now * 5 + k * 2) * r * 0.4 * (1 - t);
+      ctx.fillStyle = `hsla(${hue + 30} 100% 88% / ${1 - t})`; ctx.beginPath(); ctx.arc(sx, sy, r * 0.13 * (1 - t * 0.5), 0, Math.PI * 2); ctx.fill();
+    }
+  }
   ctx.fillStyle = body; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  if (skin === 5) { ctx.fillStyle = `hsl(${hue} 100% 96%)`; ctx.beginPath(); ctx.arc(x - r * 0.15 * Math.cos(heading) * -1, y - r * 0.15 * Math.sin(heading) * -1, r * 0.38, 0, Math.PI * 2); ctx.fill(); }
   if (skin === 4) { // Orbit: two little moons
     for (let k = 0; k < 2; k++) {
       const a = now * 3 + k * Math.PI;

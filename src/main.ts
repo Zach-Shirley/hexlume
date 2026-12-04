@@ -4,6 +4,7 @@ import type { Personality } from './bot';
 import { Renderer, SKINS, drawOrb, POWER_LOOK } from './render';
 import { MAPS, MapId, makeGrid } from './hex';
 import * as audio from './audio';
+import { Chal, RunStats, dailySet, dayKey, done as chalDone, value as chalValue, progressText } from './challenges';
 
 type Mode = 'chill' | 'classic' | 'frenzy';
 type Kind = 'endless' | 'blitz' | 'teams';
@@ -29,9 +30,9 @@ const canvas = $<HTMLCanvasElement>('scene');
 
 // ---------- saved settings ----------
 interface Rec { n: string; p: number; m: Mode; k: Kind; map: MapId; d: string; df?: Diff }
-interface Save { diff: Diff; powerups: boolean; records: Rec[]; name: string; hue: number; mode: Mode; kind: Kind; map: MapId; skin: number; best: Record<string, number>; blitzWins: number; music: boolean; sfx: boolean; seenHow: boolean }
+interface Save { diff: Diff; powerups: boolean; records: Rec[]; name: string; hue: number; mode: Mode; kind: Kind; map: MapId; skin: number; best: Record<string, number>; blitzWins: number; music: boolean; sfx: boolean; seenHow: boolean; daily: { day: string; best: Record<string, number>; done: string[] }; chals: number }
 const KEY = 'hexlume.v1';
-const save: Save = { diff: 'normal', powerups: true, records: [], name: '', hue: 350, mode: 'classic', kind: 'endless', map: 'hive', skin: 0, best: {}, blitzWins: 0, music: true, sfx: true, seenHow: false };
+const save: Save = { diff: 'normal', powerups: true, records: [], name: '', hue: 350, mode: 'classic', kind: 'endless', map: 'hive', skin: 0, best: {}, blitzWins: 0, music: true, sfx: true, seenHow: false, daily: { day: '', best: {}, done: [] }, chals: 0 };
 try { Object.assign(save, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* fresh save */ }
 const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* private mode */ } };
 audio.setMusic(save.music); audio.setSfx(save.sfx);
@@ -89,11 +90,40 @@ let spectate: Player | null = null;
 let runStart = 0, runBest = 0, runOver = false, deathAt = 0, topToastShown = false, milestones = new Set<number>();
 let kind: Kind = save.kind, blitzEnd = 0, respawnAt = -1, deaths = 0, slowmo = 0;
 let killTimes: number[] = [];
+let runLoop = 0, runPickups = 0, lifeStart = 0, runSurvive = 0, runDone: Chal[] = [];
 const bestKey = () => (kind === 'endless' ? mode : `${mode}-${kind}`) + (save.diff === 'normal' ? '' : `-${save.diff}`);
 const timed = () => kind !== 'endless';
 const KIND_LABEL: Record<Kind, string> = { endless: 'Endless', blitz: 'Blitz 3:00', teams: 'Teams 3:00' };
 const bestAny = () => Math.max(0, ...Object.values(save.best));
-const skinOpen = (i: number) => bestAny() >= SKINS[i].unlock || (i === 4 && save.blitzWins > 0);
+const COMET = 5, COMET_CHALS = 6;
+const skinOpen = (i: number) => i === COMET ? save.chals >= COMET_CHALS : bestAny() >= SKINS[i].unlock || (i === 4 && save.blitzWins > 0);
+const skinLock = (i: number) => i === COMET ? `Complete ${COMET_CHALS} daily challenges to unlock Comet (${Math.min(save.chals, COMET_CHALS)}/${COMET_CHALS} so far).` : i === 4 ? `Reach ${SKINS[i].unlock}% in any game, or win a Blitz round.` : `Reach ${SKINS[i].unlock}% of the map in any game to unlock ${SKINS[i].name}.`;
+
+// ---------- daily challenges ----------
+let today: Chal[] = [];
+function ensureDay() {
+  const d = dayKey();
+  if (save.daily?.day !== d) save.daily = { day: d, best: {}, done: [] };
+  if (!today.length || !today[0].id.startsWith(d + ':')) today = dailySet(d);
+}
+/** Record a game's stats against today's missions; returns the ones it just completed. */
+function creditChallenges(s: RunStats): Chal[] {
+  ensureDay();
+  const fresh: Chal[] = [];
+  for (const c of today) {
+    save.daily.best[c.id] = Math.max(save.daily.best[c.id] || 0, chalValue(c, s));
+    if (!save.daily.done.includes(c.id) && chalDone(c, s)) { save.daily.done.push(c.id); save.chals = (save.chals || 0) + 1; fresh.push(c); }
+  }
+  if (fresh.length) persist();
+  return fresh;
+}
+function paintDaily() {
+  ensureDay();
+  const n = save.daily.done.length;
+  $('daily').innerHTML = `<div class="dh"><span>Today's challenges</span><span>${n}/3${save.chals ? ` · ${save.chals} total` : ''}</span></div>` +
+    today.map(c => { const ok = save.daily.done.includes(c.id); return `<div class="dc${ok ? ' ok' : ''}"><span class="ck">${ok ? '✓' : '◇'}</span><span class="tx">${c.text}</span><span class="pg">${ok ? '' : progressText(c, save.daily.best[c.id] || 0)}</span></div>`; }).join('') +
+    (save.chals < COMET_CHALS ? `<div class="dn">Finish ${COMET_CHALS - save.chals} more to unlock the Comet orb.</div>` : '');
+}
 
 function setRenderer(g: Game) {
   const r = new Renderer(canvas, g);
@@ -151,7 +181,7 @@ SKINS.forEach((sk, i) => {
   const cv = document.createElement('canvas'); cv.width = cv.height = 80;
   b.append(cv, sk.name);
   b.addEventListener('click', () => {
-    if (!skinOpen(i)) { audio.sfxClick(); $('skin-hint').textContent = i === 4 ? `🔒 Reach ${sk.unlock}% in any game, or win a Blitz round.` : `🔒 Reach ${sk.unlock}% of the map in any game to unlock ${sk.name}.`; return; }
+    if (!skinOpen(i)) { audio.sfxClick(); $('skin-hint').textContent = `🔒 ${skinLock(i)}`; return; }
     save.skin = i; persist(); audio.sfxClick(); paintMenu();
   });
   skinsEl.appendChild(b);
@@ -159,6 +189,7 @@ SKINS.forEach((sk, i) => {
 function paintSkins(t: number) {
   skinsEl.querySelectorAll('canvas').forEach((cv, i) => {
     const x = cv.getContext('2d')!; x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, 80, 80);
+    if (i === COMET) { x.setTransform(19, 0, 0, 19, 50, 30); drawOrb(x, i, save.hue, 0, 0, 0.85, t, -Math.PI / 4); return; }
     x.setTransform(22, 0, 0, 22, 40, 40);
     drawOrb(x, i, save.hue, 0, 0, 0.9, t, -Math.PI / 2);
   });
@@ -190,7 +221,7 @@ function paintMenu() {
   skinsEl.querySelectorAll<HTMLButtonElement>('button').forEach((b, i) => {
     b.setAttribute('aria-pressed', String(i === save.skin)); b.classList.toggle('locked', !skinOpen(i));
     b.lastChild!.textContent = (skinOpen(i) ? '' : '🔒 ') + SKINS[i].name;
-    b.title = skinOpen(i) ? SKINS[i].name : `Locked: reach ${SKINS[i].unlock}%`;
+    b.title = skinOpen(i) ? SKINS[i].name : `Locked: ${skinLock(i)}`;
   });
   paintSkins(performance.now() / 1000);
   if (!$('skin-hint').textContent) $('skin-hint').textContent = SKINS.some((_, i) => !skinOpen(i)) ? 'Tap a 🔒 style to see how to unlock it.' : '';
@@ -200,6 +231,7 @@ function paintMenu() {
   const best = save.best[bestKey()];
   const sfx = kind === 'blitz' ? ' Blitz' : kind === 'teams' ? ' Teams' : '';
   $('best').textContent = best ? `Best in ${MODES[mode].label}${sfx}: ${fmtPct(best)}%${kind === 'teams' ? ' team share' : ' of the map'}` : kind === 'blitz' ? 'Own the most land when the clock hits zero.' : kind === 'teams' ? 'Team up and paint the map in your colour.' : 'Light up as much of the map as you can.';
+  paintDaily();
   for (const id of ['music-btn', 'music-btn2']) { $(id).setAttribute('aria-pressed', String(save.music)); $(id).textContent = save.music ? '♪ Music: On' : '♪ Music: Off'; }
   for (const id of ['sfx-btn', 'sfx-btn2']) { $(id).setAttribute('aria-pressed', String(save.sfx)); $(id).textContent = save.sfx ? '🔊 Sound: On' : '🔇 Sound: Off'; }
 }
@@ -237,6 +269,7 @@ function start() {
   renderer.camX = game.you!.x; renderer.camY = game.you!.y; renderer.zoom = 1;
   spectate = null; state = 'play'; runStart = game.time; runBest = 0; runOver = false;
   topToastShown = false; milestones = new Set();
+  runLoop = 0; runPickups = 0; lifeStart = game.time; runSurvive = 0; runDone = []; ensureDay();
   blitzEnd = game.time + BLITZ_SECS; respawnAt = -1; deaths = 0; killTimes = []; slowmo = 0;
   $('timer').hidden = !timed(); $('respawn').hidden = true;
   if (kind === 'teams') feed(`You're on <b style="color:hsl(${save.hue} 100% 72%)">Team ${hueName(save.hue)}</b>. Teammates can't cut you.`);
@@ -373,6 +406,7 @@ function handleEvents() {
       renderer.onCapture(e.cells, p.hue, game.time, p.x, p.y);
       if (p === you && state !== 'menu') {
         if (e.cells.length) audio.sfxCapture(e.cells.length);
+        runLoop = Math.max(runLoop, e.cells.length);
         const gain = (e.cells.length / game.total) * 100;
         if (gain >= 1.5) toast(`+${gain.toFixed(1)}%`, p.hue);
       }
@@ -381,6 +415,7 @@ function handleEvents() {
       if (state === 'menu') continue;
       if (v === you) {
         audio.sfxDeath(); renderer.shake = 14; slowmo = 0.9;
+        runSurvive = Math.max(runSurvive, game.time - lifeStart);
         const cause = CAUSE_TEXT[e.cause](k);
         if (timed()) {
           deaths++; respawnAt = game.time + 3;
@@ -407,12 +442,21 @@ function handleEvents() {
       const look = POWER_LOOK[e.kind];
       renderer.burst(e.x, e.y, look.hue, 18, 3, 75);
       if (game.players[e.id] === you && state === 'play') {
-        audio.sfxPower(e.kind);
+        audio.sfxPower(e.kind); runPickups++;
         toast(e.kind === 'boost' ? '⚡ Boost!' : e.kind === 'guard' ? '🛡️ Guard!' : '✸ Burst!', look.hue);
       }
     }
   }
   game.events.length = 0;
+}
+
+function runStats(win = false): RunStats {
+  const you = game.you!;
+  const life = you.alive && !runOver ? game.time - lifeStart : 0;
+  return { pct: runBest, cuts: you.kills, loop: runLoop, pickups: runPickups, survive: Math.max(runSurvive, life), win };
+}
+function checkChallenges() {
+  for (const c of creditChallenges(runStats())) { runDone.push(c); toast(`✓ Challenge: ${c.text}`, 140); audio.sfxPower('guard'); }
 }
 
 function gameOver(cause: string) {
@@ -443,6 +487,7 @@ function gameOver(cause: string) {
   const recRank = save.records.indexOf(rec) + 1;
   lastRec = recRank ? rec : null;
   persist();
+  const fresh = [...runDone, ...creditChallenges(runStats((blitz || teams) && place === 1))];
   const unlocked = SKINS.filter((_, i) => !before[i] && skinOpen(i)).map(s => s.name);
   $('cause').textContent = cause;
   const ord = (n: number) => n + (['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] ?? 'th');
@@ -453,7 +498,7 @@ function gameOver(cause: string) {
   $('o-kills').textContent = String(you.kills);
   $('o-time').textContent = blitz ? String(deaths) : fmtTime(deathAt - runStart);
   ($('o-time').nextElementSibling as HTMLElement).textContent = blitz ? 'Pops' : 'Survived';
-  $('o-best').textContent = (unlocked.length ? `✨ New orb style: ${unlocked.join(', ')}! ` : '') +
+  $('o-best').textContent = (fresh.length ? `✓ ${fresh.length === 1 ? 'Challenge' : `${fresh.length} challenges`} done: ${fresh.map(c => c.text).join(', ')}. ` : '') + (unlocked.length ? `✨ New orb style: ${unlocked.join(', ')}! ` : '') +
     (recRank === 1 && save.records.length > 1 ? '🏆 Your best game ever! ' : recRank && recRank <= 3 && save.records.length > 3 ? `#${recRank} in your records! ` : '') +
     (record && prev > 0 ? `New best in ${label}!` : record ? `First score in ${label}. Beat it!` : `Best in ${label}: ${fmtPct(prev)}%`);
   $('respawn').hidden = true;
@@ -487,7 +532,7 @@ function frame(now: number) {
     if (respawnAt > 0) {
       const s = Math.ceil(respawnAt - game.time);
       const sm = $('respawn').querySelector('small'); if (sm) sm.textContent = `Back in ${Math.max(1, s)}…`;
-      if (game.time >= respawnAt) { respawnAt = -1; game.spawn(you, true); $('respawn').hidden = true; keyHeading = null; feed(`🛡️ Shield on for ${MODES[mode].shield}s`); }
+      if (game.time >= respawnAt) { respawnAt = -1; game.spawn(you, true); lifeStart = game.time; $('respawn').hidden = true; keyHeading = null; feed(`🛡️ Shield on for ${MODES[mode].shield}s`); }
     }
     if (left <= 0) gameOver(you.alive ? 'Time!' : 'Time! You were popped at the buzzer.');
   }
@@ -539,7 +584,7 @@ function frame(now: number) {
       const r = game.ranking();
       if (!topToastShown && r[0] === you && game.time - runStart > 5 && r.length > 1 && you.land > r[1].land) { topToastShown = true; toast('#1 on the board!', you.hue); }
     }
-    if (now - hudAt > 150) { hudAt = now; paintHud(); }
+    if (now - hudAt > 150) { hudAt = now; paintHud(); if (state === 'play') checkChallenges(); }
     renderer.drawMini(game.time, $<HTMLCanvasElement>('mini'), you);
   }
   // Soft tick when leaving home
@@ -555,7 +600,7 @@ spectate = game.players[0];
 
 // Dev/test hook used by the automated play-tests.
 (window as unknown as Record<string, unknown>).__hex = {
-  get game() { return game; }, get state() { return state; }, start, toMenu,
+  get game() { return game; }, get state() { return state; }, start, toMenu, get save() { return save; }, get today() { return today; },
   setMode: (m: Mode) => { mode = m; paintMenu(); },
 };
 

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { Game } from '../src/game';
 import { index, cellAt, makeGrid, disk, qr } from '../src/hex';
 import type { Personality } from '../src/bot';
+import { dailySet, done as chalDone, progressText, type RunStats } from '../src/challenges';
 
 const solo = () => new Game({ radius: 12, seed: 1, player: { name: 'You', hue: 0 }, bots: [], respawn: false });
 const walk = (g: Game, q: number, r: number) => {
@@ -200,5 +201,26 @@ describe('maps', () => {
     const inner = g.cells.filter(c => dist0(c) < 8);
     expect(inner.length).toBeGreaterThan(50);
     for (const c of inner) expect(game.owner[c]).toBe(you.id);
+  });
+});
+
+describe('daily challenges', () => {
+  it('gives the same three missions for a day, each a different kind, easiest first', () => {
+    for (let d = 1; d <= 60; d++) {
+      const day = `2026-${String(1 + (d % 12)).padStart(2, '0')}-${String(1 + (d % 28)).padStart(2, '0')}`;
+      const a = dailySet(day), b = dailySet(day);
+      expect(a).toEqual(b);
+      expect(a).toHaveLength(3);
+      expect(new Set(a.map(c => c.kind)).size).toBe(3);
+      expect(a.slice(0, 2).some(c => c.kind === 'win')).toBe(false);
+    }
+    expect(dailySet('2026-12-04')).not.toEqual(dailySet('2026-12-05'));
+  });
+  it('scores a game against a mission', () => {
+    const s: RunStats = { pct: 13, cuts: 2, loop: 70, pickups: 0, survive: 100, win: false };
+    expect(chalDone({ id: 'x', kind: 'pct', goal: 12, text: '' }, s)).toBe(true);
+    expect(chalDone({ id: 'x', kind: 'cuts', goal: 3, text: '' }, s)).toBe(false);
+    expect(chalDone({ id: 'x', kind: 'win', goal: 1, text: '' }, { ...s, win: true })).toBe(true);
+    expect(progressText({ id: 'x', kind: 'survive', goal: 180, text: '' }, 100.7)).toBe('100/180s');
   });
 });
