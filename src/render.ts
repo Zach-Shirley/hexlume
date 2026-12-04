@@ -1,0 +1,280 @@
+// Canvas drawing: the hex field, glowing land, trails, players and particles.
+import type { Game, Player } from './game';
+import { SQRT3 } from './hex';
+
+interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; hue: number; size: number; light: number }
+
+export class Renderer {
+  ctx: CanvasRenderingContext2D;
+  w = 0; h = 0; dpr = 1;
+  camX = 0; camY = 0; scale = 24; zoom = 1;
+  particles: Particle[] = [];
+  flash: Float32Array;
+  shake = 0;
+  mini: HTMLCanvasElement; miniCtx: CanvasRenderingContext2D; miniAt = -1;
+  hex: Path2D;
+  prev = new Map<number, [number, number]>();
+
+  constructor(public canvas: HTMLCanvasElement, public game: Game) {
+    this.ctx = canvas.getContext('2d')!;
+    this.flash = new Float32Array(game.g.size).fill(-99);
+    this.mini = document.createElement('canvas');
+    this.mini.width = this.mini.height = 160;
+    this.miniCtx = this.mini.getContext('2d')!;
+    this.hex = new Path2D();
+    for (let k = 0; k < 6; k++) {
+      const a = Math.PI / 6 + (k * Math.PI) / 3;
+      const x = Math.cos(a), y = Math.sin(a);
+      k ? this.hex.lineTo(x, y) : this.hex.moveTo(x, y);
+    }
+    this.hex.closePath();
+    this.resize();
+  }
+
+  resize() {
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.w = window.innerWidth; this.h = window.innerHeight;
+    this.canvas.width = Math.round(this.w * this.dpr); this.canvas.height = Math.round(this.h * this.dpr);
+    this.canvas.style.width = this.w + 'px'; this.canvas.style.height = this.h + 'px';
+    this.scale = Math.max(15, Math.min(34, Math.min(this.w, this.h) / 21));
+  }
+
+  /** Screen position of a world point. */
+  toScreen(x: number, y: number): [number, number] {
+    const s = this.scale * this.zoom;
+    return [(x - this.camX) * s + this.w / 2, (y - this.camY) * s + this.h / 2];
+  }
+
+  burst(x: number, y: number, hue: number, n: number, speed = 3, light = 65) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, v = speed * (0.3 + Math.random());
+      const max = 0.5 + Math.random() * 0.7;
+      this.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: max, max, hue, size: 0.08 + Math.random() * 0.14, light });
+    }
+    if (this.particles.length > 900) this.particles.splice(0, this.particles.length - 900);
+  }
+
+  onCapture(cells: number[], hue: number, now: number) {
+    const g = this.game.g;
+    for (const c of cells) this.flash[c] = now;
+    const n = Math.min(cells.length, 40);
+    for (let i = 0; i < n; i++) {
+      const c = cells[Math.floor(Math.random() * cells.length)];
+      this.particles.push({ x: g.cx[c], y: g.cy[c], vx: (Math.random() - 0.5) * 0.6, vy: -0.8 - Math.random() * 1.2, life: 1, max: 1, hue, size: 0.1 + Math.random() * 0.1, light: 75 });
+    }
+  }
+
+  draw(now: number, dt: number, focus: Player | null, alpha: number) {
+    const { ctx, game } = this; const g = game.g;
+    // Interpolated player positions.
+    const pos = new Map<number, [number, number]>();
+    for (const p of game.players) {
+      const pr = this.prev.get(p.id);
+      pos.set(p.id, pr && Math.hypot(pr[0] - p.x, pr[1] - p.y) < 2 ? [pr[0] + (p.x - pr[0]) * alpha, pr[1] + (p.y - pr[1]) * alpha] : [p.x, p.y]);
+    }
+    if (focus) {
+      const [fx, fy] = pos.get(focus.id)!;
+      const k = 1 - Math.exp(-dt * 8);
+      this.camX += (fx - this.camX) * k; this.camY += (fy - this.camY) * k;
+    }
+    const s = this.scale * this.zoom;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    // Background
+    const bg = ctx.createRadialGradient(this.w / 2, this.h / 2, 0, this.w / 2, this.h / 2, Math.max(this.w, this.h) * 0.75);
+    bg.addColorStop(0, '#120c18'); bg.addColorStop(1, '#050408');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, this.w, this.h);
+
+    let sx = 0, sy = 0;
+    if (this.shake > 0) { sx = (Math.random() - 0.5) * this.shake; sy = (Math.random() - 0.5) * this.shake; this.shake = Math.max(0, this.shake - dt * 40); }
+    ctx.setTransform(this.dpr * s, 0, 0, this.dpr * s, this.dpr * (this.w / 2 - this.camX * s + sx), this.dpr * (this.h / 2 - this.camY * s + sy));
+
+    const halfW = this.w / 2 / s + 2, halfH = this.h / 2 / s + 2;
+    const minX = this.camX - halfW, maxX = this.camX + halfW, minY = this.camY - halfH, maxY = this.camY + halfH;
+    const vis: number[] = [];
+    for (const c of g.cells) {
+      const x = g.cx[c], y = g.cy[c];
+      if (x < minX || x > maxX || y < minY || y > maxY) continue;
+      vis.push(c);
+    }
+
+    // World edge glow
+    ctx.save();
+    ctx.beginPath();
+    const RR = (g.R + 0.75) * SQRT3;
+    for (let k = 0; k < 6; k++) { const a = (k * Math.PI) / 3; const x = Math.cos(a) * RR, y = Math.sin(a) * RR; k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+    ctx.closePath();
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(255,60,90,0.12)'; ctx.lineWidth = 1.6; ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,90,120,0.55)'; ctx.lineWidth = 0.14; ctx.stroke();
+    ctx.restore();
+
+    // Neutral cells
+    ctx.fillStyle = 'rgba(160,140,210,0.055)';
+    ctx.beginPath();
+    const hexAt = (path: CanvasRenderingContext2D | Path2D, c: number, r: number) => {
+      const x = g.cx[c], y = g.cy[c];
+      for (let k = 0; k < 6; k++) {
+        const a = Math.PI / 6 + (k * Math.PI) / 3;
+        const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
+        k ? path.lineTo(px, py) : path.moveTo(px, py);
+      }
+      path.closePath();
+    };
+    for (const c of vis) if (game.owner[c] < 0 && game.trailOf[c] < 0) hexAt(ctx, c, 0.86);
+    ctx.fill();
+
+    // Land, grouped by owner
+    const groups = new Map<number, number[]>();
+    for (const c of vis) { const o = game.owner[c]; if (o >= 0) { let a = groups.get(o); if (!a) groups.set(o, a = []); a.push(c); } }
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    for (const [o, cells] of groups) {
+      const p = game.players[o];
+      ctx.fillStyle = `hsl(${p.hue} 60% 25%)`;
+      ctx.beginPath(); for (const c of cells) hexAt(ctx, c, 0.99); ctx.fill();
+      ctx.fillStyle = `hsl(${p.hue} 75% 39%)`;
+      ctx.beginPath(); for (const c of cells) hexAt(ctx, c, 0.72); ctx.fill();
+      // Freshly captured cells shimmer
+      ctx.fillStyle = `hsla(${p.hue} 100% 80% / 0.5)`;
+      ctx.beginPath(); let any = false;
+      for (const c of cells) { const t = now - this.flash[c]; if (t < 0.6) { hexAt(ctx, c, 0.9 * (1 - t / 0.6) + 0.1); any = true; } }
+      if (any) ctx.fill();
+      // Border edges
+      const edge = new Path2D();
+      for (const c of cells) {
+        for (let k = 0; k < 6; k++) {
+          const n = g.nbr[c * 6 + k];
+          if (n >= 0 && game.owner[n] === o) continue;
+          // neighbour direction k → edge between corners
+          const a = dirAngle(k);
+          const c1 = a - Math.PI / 6, c2 = a + Math.PI / 6;
+          edge.moveTo(g.cx[c] + Math.cos(c1), g.cy[c] + Math.sin(c1));
+          edge.lineTo(g.cx[c] + Math.cos(c2), g.cy[c] + Math.sin(c2));
+        }
+      }
+      ctx.strokeStyle = `hsla(${p.hue} 100% 60% / 0.22)`; ctx.lineWidth = 0.55; ctx.stroke(edge);
+      ctx.strokeStyle = `hsl(${p.hue} 100% 68%)`; ctx.lineWidth = 0.13; ctx.stroke(edge);
+    }
+
+    // Trails
+    const pulse = 0.5 + 0.5 * Math.sin(now * 8);
+    for (const p of game.players) {
+      if (!p.alive || !p.trail.length) continue;
+      ctx.fillStyle = `hsla(${p.hue} 90% 55% / ${0.18 + pulse * 0.08})`;
+      ctx.beginPath(); for (const c of p.trail) hexAt(ctx, c, 0.86); ctx.fill();
+      const path = new Path2D();
+      const pts = p.path;
+      if (pts.length >= 2) { path.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) path.lineTo(pts[i], pts[i + 1]); }
+      else path.moveTo(g.cx[p.trail[0]], g.cy[p.trail[0]]);
+      const [hx, hy] = pos.get(p.id)!;
+      path.lineTo(hx, hy);
+      ctx.strokeStyle = `hsla(${p.hue} 100% 60% / 0.25)`; ctx.lineWidth = 0.7; ctx.stroke(path);
+      ctx.strokeStyle = `hsl(${p.hue} 100% 75%)`; ctx.lineWidth = 0.18; ctx.stroke(path);
+    }
+
+    // Particles
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const q = this.particles[i];
+      q.life -= dt; if (q.life <= 0) { this.particles.splice(i, 1); continue; }
+      q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= 0.96; q.vy *= 0.96;
+      const a = q.life / q.max;
+      ctx.fillStyle = `hsla(${q.hue} 100% ${q.light}% / ${a})`;
+      ctx.beginPath(); ctx.arc(q.x, q.y, q.size * (0.5 + a * 0.5), 0, Math.PI * 2); ctx.fill();
+    }
+
+    // Players
+    for (const p of game.players) {
+      if (!p.alive) continue;
+      const [x, y] = pos.get(p.id)!;
+      if (x < minX || x > maxX || y < minY || y > maxY) continue;
+      const born = Math.min(1, (now - (this.bornSeen.get(p.id) ?? now)) / 0.4);
+      const r = 0.62 * (0.4 + 0.6 * born);
+      const glow = ctx.createRadialGradient(x, y, 0, x, y, r * 2.4);
+      glow.addColorStop(0, `hsla(${p.hue} 100% 65% / 0.55)`); glow.addColorStop(1, `hsla(${p.hue} 100% 50% / 0)`);
+      ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(x, y, r * 2.4, 0, Math.PI * 2); ctx.fill();
+      const body = ctx.createRadialGradient(x - r * 0.3, y - r * 0.35, r * 0.1, x, y, r);
+      body.addColorStop(0, `hsl(${p.hue} 100% 92%)`); body.addColorStop(0.45, `hsl(${p.hue} 95% 62%)`); body.addColorStop(1, `hsl(${p.hue} 80% 38%)`);
+      ctx.fillStyle = body; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      // Heading chevron
+      const hx = x + Math.cos(p.heading) * r * 1.45, hy = y + Math.sin(p.heading) * r * 1.45;
+      ctx.fillStyle = `hsl(${p.hue} 100% 88%)`;
+      ctx.beginPath();
+      ctx.moveTo(hx, hy);
+      ctx.lineTo(x + Math.cos(p.heading + 0.5) * r * 1.08, y + Math.sin(p.heading + 0.5) * r * 1.08);
+      ctx.lineTo(x + Math.cos(p.heading - 0.5) * r * 1.08, y + Math.sin(p.heading - 0.5) * r * 1.08);
+      ctx.closePath(); ctx.fill();
+      if (p === game.you) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 0.08;
+        ctx.beginPath(); ctx.arc(x, y, r + 0.18 + pulse * 0.05, 0, Math.PI * 2); ctx.stroke();
+      }
+    }
+    // Names (screen space so text stays crisp)
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+    ctx.font = `600 ${Math.round(Math.max(11, s * 0.5))}px system-ui, -apple-system, Segoe UI, sans-serif`;
+    for (const p of game.players) {
+      if (!p.alive) continue;
+      const [x, y] = pos.get(p.id)!;
+      const [px, py] = this.toScreen(x, y);
+      if (px < -50 || px > this.w + 50 || py < -50 || py > this.h + 50) continue;
+      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      ctx.fillText(p.name, px + sx + 1, py + sy - s * 0.95 + 1);
+      ctx.fillStyle = p === game.you ? '#fff' : `hsl(${p.hue} 100% 86%)`;
+      ctx.fillText(p.name, px + sx, py + sy - s * 0.95);
+    }
+    // Vignette
+    const vg = ctx.createRadialGradient(this.w / 2, this.h / 2, Math.min(this.w, this.h) * 0.35, this.w / 2, this.h / 2, Math.max(this.w, this.h) * 0.75);
+    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.6)');
+    ctx.fillStyle = vg; ctx.fillRect(0, 0, this.w, this.h);
+  }
+
+  bornSeen = new Map<number, number>();
+  trackBirths(now: number) {
+    for (const p of this.game.players) {
+      const key = p.bornAt;
+      if (p.alive && this.bornKey.get(p.id) !== key) { this.bornKey.set(p.id, key); this.bornSeen.set(p.id, now); }
+    }
+  }
+  bornKey = new Map<number, number>();
+
+  savePrev() { for (const p of this.game.players) this.prev.set(p.id, [p.x, p.y]); }
+
+  drawMini(now: number, target: HTMLCanvasElement, focus: Player | null) {
+    const g = this.game.g, game = this.game;
+    if (now - this.miniAt > 0.25) {
+      this.miniAt = now;
+      const m = this.miniCtx, W = this.mini.width;
+      m.clearRect(0, 0, W, W);
+      const k = W / ((g.R + 1) * SQRT3 * 2);
+      for (const c of g.cells) {
+        const o = game.owner[c], t = game.trailOf[c];
+        if (o < 0 && t < 0) continue;
+        const p = game.players[o >= 0 ? o : t];
+        m.fillStyle = o >= 0 ? `hsl(${p.hue} 80% ${p === game.you ? 62 : 45}%)` : `hsla(${p.hue} 100% 75% / 0.8)`;
+        m.fillRect(W / 2 + g.cx[c] * k - 1.3, W / 2 + g.cy[c] * k - 1.3, 2.6, 2.6);
+      }
+    }
+    const t = target.getContext('2d')!;
+    const S = target.width;
+    t.clearRect(0, 0, S, S);
+    t.save();
+    t.beginPath();
+    for (let i = 0; i < 6; i++) { const a = (i * Math.PI) / 3; const x = S / 2 + Math.cos(a) * S * 0.49, y = S / 2 + Math.sin(a) * S * 0.49; i ? t.lineTo(x, y) : t.moveTo(x, y); }
+    t.closePath();
+    t.fillStyle = 'rgba(10,6,14,0.75)'; t.fill();
+    t.strokeStyle = 'rgba(255,90,120,0.45)'; t.lineWidth = 1.5; t.stroke();
+    t.clip();
+    t.drawImage(this.mini, 0, 0, S, S);
+    if (focus && focus.alive) {
+      const k = S / ((g.R + 1) * SQRT3 * 2);
+      t.fillStyle = '#fff';
+      t.beginPath(); t.arc(S / 2 + focus.x * k, S / 2 + focus.y * k, 3, 0, Math.PI * 2); t.fill();
+    }
+    t.restore();
+  }
+}
+
+/** Angle from a cell centre toward neighbour direction k (matches DIRS in hex.ts). */
+function dirAngle(k: number): number {
+  // DIRS: [1,0] E, [1,-1] NE, [0,-1] NW, [-1,0] W, [-1,1] SW, [0,1] SE
+  return [0, -Math.PI / 3, -2 * Math.PI / 3, Math.PI, 2 * Math.PI / 3, Math.PI / 3][k];
+}

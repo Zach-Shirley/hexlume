@@ -1,0 +1,275 @@
+// Hexlume rules, apart from drawing. Fixed-step simulation over a hex grid.
+import { Grid, makeGrid, cellAt, disk } from './hex';
+import { BotBrain, makeBrain, botThink, Personality } from './bot';
+
+export const SPEED = 6.4; // world units per second (a hex is ~1.73 wide)
+export const TURN = 3.6; // radians per second
+export const SAFE_TAIL = 4; // brushing your newest trail cells never counts as hitting yourself
+
+export type Cause = 'cut' | 'self' | 'crash' | 'swallowed';
+
+export interface Player {
+  id: number;
+  name: string;
+  color: string; // css colour
+  hue: number;
+  isBot: boolean;
+  alive: boolean;
+  x: number; y: number;
+  heading: number;
+  target: number | null; // desired heading; null keeps going straight
+  speedMul: number;
+  cell: number;
+  trail: number[];
+  path: number[]; // smooth trail line for drawing: flat x,y pairs from where we left land
+  land: number;
+  kills: number;
+  bestPct: number;
+  bornAt: number;
+  respawnAt: number;
+  brain: BotBrain | null;
+}
+
+export type GameEvent =
+  | { type: 'capture'; id: number; cells: number[] }
+  | { type: 'kill'; killer: number; victim: number; cause: Cause }
+  | { type: 'death'; id: number; cells: number[]; x: number; y: number };
+
+export interface BotSpec { name: string; hue: number; personality: Personality }
+
+export interface GameOptions {
+  radius?: number;
+  seed?: number;
+  player?: { name: string; hue: number } | null;
+  bots: BotSpec[];
+  botSpeed?: number;
+  botThink?: number; // seconds between bot decisions
+  respawn?: boolean;
+  huntYou?: number; // 0..1, how willing bots are to chase the human's trail
+  youGrace?: number; // seconds after spawning before bots will hunt the human
+}
+
+export function mulberry32(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export const hsl = (h: number, s = 85, l = 58) => `hsl(${h} ${s}% ${l}%)`;
+
+export class Game {
+  g: Grid;
+  owner: Int16Array;
+  trailOf: Int16Array;
+  players: Player[] = [];
+  time = 0;
+  events: GameEvent[] = [];
+  rng: () => number;
+  opts: GameOptions;
+  you: Player | null = null;
+  private spareNames: BotSpec[] = [];
+
+  constructor(opts: GameOptions) {
+    this.opts = opts;
+    this.g = makeGrid(opts.radius ?? 30);
+    this.owner = new Int16Array(this.g.size).fill(-1);
+    this.trailOf = new Int16Array(this.g.size).fill(-1);
+    this.rng = mulberry32(opts.seed ?? (Math.random() * 2 ** 32) >>> 0);
+    if (opts.player) {
+      this.you = this.addPlayer(opts.player.name, opts.player.hue, false, null);
+    }
+    for (const b of opts.bots) this.addPlayer(b.name, b.hue, true, b.personality);
+  }
+
+  get total() { return this.g.cells.length; }
+  pct(p: Player) { return (p.land / this.total) * 100; }
+
+  addPlayer(name: string, hue: number, isBot: boolean, personality: Personality | null): Player {
+    const p: Player = {
+      id: this.players.length, name, hue, color: hsl(hue), isBot, alive: false,
+      x: 0, y: 0, heading: 0, target: null, speedMul: isBot ? this.opts.botSpeed ?? 0.96 : 1,
+      cell: -1, trail: [], path: [], land: 0, kills: 0, bestPct: 0, bornAt: 0, respawnAt: 0,
+      brain: personality ? makeBrain(personality, this.rng) : null,
+    };
+    this.players.push(p);
+    this.spawn(p, !isBot);
+    return p;
+  }
+
+  /** Find an empty spot and give the player a small hexagon of land. */
+  spawn(p: Player, central = false) {
+    const g = this.g;
+    let best = -1, bestScore = -Infinity;
+    const tries = central ? 60 : 40;
+    for (let t = 0; t < tries; t++) {
+      const c = g.cells[Math.floor(this.rng() * g.cells.length)];
+      const d = Math.hypot(g.cx[c], g.cy[c]);
+      if (d > (g.R - 4) * 1.5) continue;
+      let score = 0;
+      for (const n of disk(g, c, 3)) if (this.owner[n] !== -1 || this.trailOf[n] !== -1) score -= 3;
+      for (const o of this.players) if (o.alive && o !== p) {
+        const dd = Math.hypot(o.x - g.cx[c], o.y - g.cy[c]);
+        const room = o.isBot ? 10 : 16; // keep a little breathing room around the human
+        if (dd < room) score -= (room - dd) * 2;
+      }
+      if (central) score -= d * 0.15;
+      score += this.rng();
+      if (score > bestScore) { bestScore = score; best = c; }
+    }
+    if (best < 0) best = g.cells[Math.floor(g.cells.length / 2)];
+    for (const n of disk(g, best, 2)) {
+      if (this.trailOf[n] !== -1) continue;
+      this.setOwner(n, p.id);
+    }
+    p.x = g.cx[best]; p.y = g.cy[best];
+    p.cell = best; p.trail = []; p.path = []; p.alive = true; p.bornAt = this.time;
+    p.heading = this.rng() * Math.PI * 2; p.target = null;
+    if (p.brain) p.brain.state = 'home';
+  }
+
+  setOwner(c: number, id: number) {
+    const prev = this.owner[c];
+    if (prev === id) return;
+    if (prev >= 0) this.players[prev].land--;
+    this.owner[c] = id;
+    if (id >= 0) this.players[id].land++;
+  }
+
+  step(dt: number) {
+    this.time += dt;
+    for (const p of this.players) {
+      if (!p.alive) {
+        if (p.isBot && this.opts.respawn !== false && this.time >= p.respawnAt) this.respawnBot(p);
+        continue;
+      }
+      if (p.brain) botThink(this, p, dt);
+      this.move(p, dt);
+    }
+    for (const p of this.players) if (p.alive) p.bestPct = Math.max(p.bestPct, this.pct(p));
+  }
+
+  private respawnBot(p: Player) {
+    // A fresh bot takes the slot, sometimes with a new name.
+    if (this.spareNames.length && this.rng() < 0.6) {
+      const s = this.spareNames.shift()!;
+      this.spareNames.push({ name: p.name, hue: p.hue, personality: p.brain!.personality });
+      p.name = s.name; p.hue = s.hue; p.color = hsl(s.hue);
+      p.brain = makeBrain(s.personality, this.rng);
+    }
+    p.kills = 0; p.bestPct = 0;
+    this.spawn(p);
+  }
+
+  setSpareNames(list: BotSpec[]) { this.spareNames = list.slice(); }
+
+  move(p: Player, dt: number) {
+    const g = this.g;
+    if (p.target !== null) {
+      let d = p.target - p.heading;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      const m = TURN * dt;
+      p.heading += Math.max(-m, Math.min(m, d));
+    }
+    const dist = SPEED * p.speedMul * dt;
+    let nx = p.x + Math.cos(p.heading) * dist, ny = p.y + Math.sin(p.heading) * dist;
+    if (cellAt(g, nx, ny) < 0) {
+      // Slide along the edge of the world: pick the nearest heading that stays inside.
+      let ok = false;
+      for (let k = 1; k <= 12 && !ok; k++) for (const s of [1, -1]) {
+        const h = p.heading + s * k * 0.26;
+        const tx = p.x + Math.cos(h) * dist, ty = p.y + Math.sin(h) * dist;
+        if (cellAt(g, tx, ty) >= 0) { p.heading = h; nx = tx; ny = ty; ok = true; break; }
+      }
+      if (!ok) { nx = p.x; ny = p.y; }
+    }
+    const ox = p.x, oy = p.y;
+    p.x = nx; p.y = ny;
+    if (p.trail.length) {
+      const n = p.path.length;
+      if (!n) p.path.push(ox, oy);
+      else if (Math.hypot(nx - p.path[n - 2], ny - p.path[n - 1]) > 0.3) p.path.push(nx, ny);
+    }
+    const c = cellAt(g, nx, ny);
+    if (c >= 0 && c !== p.cell) { p.cell = c; this.enter(p, c); }
+  }
+
+  enter(p: Player, c: number) {
+    const t = this.trailOf[c];
+    if (t >= 0) {
+      if (t === p.id) {
+        const pos = p.trail.lastIndexOf(c);
+        if (pos < p.trail.length - SAFE_TAIL) { this.kill(p, p, 'self'); return; }
+      } else {
+        this.kill(this.players[t], p, 'cut');
+      }
+    }
+    // Two heads in one cell: whoever stands on their own land wins, otherwise the longer trail loses.
+    for (const o of this.players) {
+      if (o === p || !o.alive || o.cell !== c) continue;
+      if (this.owner[c] === p.id) this.kill(o, p, 'crash');
+      else if (this.owner[c] === o.id) { this.kill(p, o, 'crash'); return; }
+      else if (o.trail.length > p.trail.length) this.kill(o, p, 'crash');
+      else if (p.trail.length > o.trail.length) { this.kill(p, o, 'crash'); return; }
+      else { this.kill(o, p, 'crash'); this.kill(p, o, 'crash'); return; }
+    }
+    if (this.owner[c] === p.id) {
+      if (p.trail.length) this.capture(p);
+    } else if (this.trailOf[c] !== p.id) {
+      if (!p.trail.length) p.path = [];
+      this.trailOf[c] = p.id;
+      p.trail.push(c);
+    }
+  }
+
+  /** Close the loop: the trail becomes land, and so does everything it encloses. */
+  capture(p: Player) {
+    const g = this.g, id = p.id;
+    const gained: number[] = [];
+    for (const c of p.trail) {
+      if (this.trailOf[c] === id) this.trailOf[c] = -1;
+      if (this.owner[c] !== id) { this.setOwner(c, id); gained.push(c); }
+    }
+    p.trail = []; p.path = [];
+    // Flood from outside the map through every cell that isn't ours; whatever stays unreached is enclosed.
+    const seen = new Uint8Array(g.size);
+    const stack: number[] = [];
+    for (const b of g.boundary) if (this.owner[b] !== id) { seen[b] = 1; stack.push(b); }
+    while (stack.length) {
+      const c = stack.pop()!;
+      for (let k = 0; k < 6; k++) {
+        const n = g.nbr[c * 6 + k];
+        if (n < 0 || seen[n] || this.owner[n] === id) continue;
+        seen[n] = 1; stack.push(n);
+      }
+    }
+    for (const c of g.cells) {
+      if (seen[c] || this.owner[c] === id) continue;
+      this.setOwner(c, id); gained.push(c);
+    }
+    this.events.push({ type: 'capture', id, cells: gained });
+    for (const o of this.players) if (o.alive && o !== p && o.land <= 0) this.kill(o, p, 'swallowed');
+  }
+
+  kill(victim: Player, killer: Player, cause: Cause) {
+    if (!victim.alive) return;
+    victim.alive = false;
+    for (const c of victim.trail) if (this.trailOf[c] === victim.id) this.trailOf[c] = -1;
+    victim.trail = []; victim.path = [];
+    const freed: number[] = [];
+    for (const c of this.g.cells) if (this.owner[c] === victim.id) { this.setOwner(c, -1); freed.push(c); }
+    victim.respawnAt = this.time + 2.5 + this.rng() * 2;
+    if (killer !== victim) killer.kills++;
+    this.events.push({ type: 'kill', killer: killer.id, victim: victim.id, cause });
+    this.events.push({ type: 'death', id: victim.id, cells: freed, x: victim.x, y: victim.y });
+  }
+
+  /** Living players sorted by land. */
+  ranking(): Player[] {
+    return this.players.filter(p => p.alive).sort((a, b) => b.land - a.land);
+  }
+}

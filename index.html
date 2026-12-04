@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#0b0710" />
+    <meta name="description" content="Hexlume: glide out of your glowing hex land, draw a trail of light and loop back to claim everything inside. Cut rivals' trails, dodge theirs, and light up the whole map." />
+    <meta property="og:title" content="Hexlume" />
+    <meta property="og:description" content="Draw a loop of light, claim the hexes inside, and light up the whole map before the other orbs cut you off." />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="icon-192.png" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <title>Hexlume</title>
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+
+    <div class="hud" id="hud" hidden>
+      <div class="me">
+        <div class="pct"><b id="pct">0.0</b><span>%</span></div>
+        <div class="sub"><span id="rank">#1</span> · <span id="kills">0</span> cuts · <span id="clock">0:00</span></div>
+      </div>
+      <div class="right">
+        <div class="board" id="board"></div>
+        <canvas id="mini" width="140" height="140" aria-label="Map"></canvas>
+      </div>
+      <button class="icon-btn pause-btn" id="pause" type="button" aria-label="Pause">❚❚</button>
+    </div>
+    <div class="feed" id="feed"></div>
+    <div class="toast" id="toast"></div>
+    <div class="stick" id="stick" hidden><div class="knob" id="knob"></div></div>
+
+    <section class="overlay" id="menu">
+      <div class="panel">
+        <div class="logo-wrap">
+          <svg class="logo-hex" viewBox="-1.1 -1.1 2.2 2.2" aria-hidden="true"><path d="M0.866 0.5 L0 1 L-0.866 0.5 L-0.866 -0.5 L0 -1 L0.866 -0.5 Z" /></svg>
+          <h1 class="logo">Hex<span>lume</span></h1>
+        </div>
+        <p class="tag">Draw a loop of light. Claim everything inside. Don't get cut.</p>
+        <label class="field">
+          <span>Your name</span>
+          <input id="name" maxlength="12" autocomplete="off" spellcheck="false" placeholder="Glowbug" />
+        </label>
+        <div class="field">
+          <span>Your glow</span>
+          <div class="swatches" id="swatches"></div>
+        </div>
+        <div class="field">
+          <span>Arena</span>
+          <div class="seg" id="modes">
+            <button type="button" data-mode="chill">Chill<small>8 bots</small></button>
+            <button type="button" data-mode="classic">Classic<small>11 bots</small></button>
+            <button type="button" data-mode="frenzy">Frenzy<small>15 bots</small></button>
+          </div>
+        </div>
+        <button class="btn primary" id="play" type="button">Play</button>
+        <div class="row">
+          <button class="btn" id="how-btn" type="button">How to play</button>
+          <button class="btn small" id="music-btn" type="button" aria-pressed="true">♪ Music</button>
+          <button class="btn small" id="sfx-btn" type="button" aria-pressed="true">🔊 Sound</button>
+        </div>
+        <p class="best" id="best"></p>
+      </div>
+    </section>
+
+    <section class="overlay" id="how" hidden>
+      <div class="panel">
+        <h2>How to play</h2>
+        <ol class="how">
+          <li><b>Leave your land</b> and you draw a glowing trail behind you.</li>
+          <li><b>Loop back home</b> and the trail, plus every hex inside the loop, becomes yours.</li>
+          <li><b>Cut a rival's trail</b> by touching it, and they pop. Their land goes free.</li>
+          <li><b>Guard your own trail.</b> If anyone touches it, or you cross it yourself, you pop.</li>
+          <li>Your score is how much of the map glows in your colour. Climb the board!</li>
+        </ol>
+        <div class="keys">
+          <div><b>Keyboard</b> Arrow keys or W A S D to steer · P or Esc to pause</div>
+          <div><b>Mouse</b> Point where you want to go</div>
+          <div><b>Touch</b> Drag anywhere on the screen like a joystick</div>
+        </div>
+        <p class="hint">Tip: small loops are safe. Big loops grab more, but your trail is out there longer.</p>
+        <button class="btn primary" id="how-close" type="button">Got it</button>
+      </div>
+    </section>
+
+    <section class="overlay" id="paused" hidden>
+      <div class="panel">
+        <h2>Paused</h2>
+        <button class="btn primary" id="resume" type="button">Resume</button>
+        <div class="row">
+          <button class="btn small" id="music-btn2" type="button">♪ Music</button>
+          <button class="btn small" id="sfx-btn2" type="button">🔊 Sound</button>
+        </div>
+        <button class="btn" id="quit" type="button">Leave arena</button>
+      </div>
+    </section>
+
+    <section class="overlay soft" id="over" hidden>
+      <div class="panel">
+        <p class="cause" id="cause"></p>
+        <h2 id="over-title">Popped!</h2>
+        <div class="stats">
+          <div><b id="o-pct">0%</b><span>Best share</span></div>
+          <div><b id="o-kills">0</b><span>Cuts</span></div>
+          <div><b id="o-time">0:00</b><span>Survived</span></div>
+        </div>
+        <p class="best" id="o-best"></p>
+        <button class="btn primary" id="again" type="button">Play again</button>
+        <button class="btn" id="to-menu" type="button">Menu</button>
+        <p class="hint">Enter plays again</p>
+      </div>
+    </section>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
