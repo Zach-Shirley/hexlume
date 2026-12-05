@@ -108,7 +108,7 @@ function placeBoost() {
 }
 function makeCellNear(x: number, y: number) { return cellAt(game.g, x, y); }
 const STEPS: TStep[] = [
-  { text: 'Steer out of your land', sub: () => coarse() ? 'Drag anywhere on the screen like a joystick.' : 'Point with your mouse, or use the arrow keys / W A S D.', done: () => (game.you?.trail.length ?? 0) >= 4 },
+  { text: 'Steer out of your land', sub: () => coarse() ? 'Drag anywhere on the screen like a joystick.' : 'Point with your mouse, or use the arrow keys / W A S D.', done: () => !!game.you && game.you.target !== null && game.you.trail.length >= 4 }, // target stays null until the player steers
   { text: 'Curve back home to close the loop', sub: () => 'Everything inside your loop lights up in your colour.', enter: () => { training!.captured = false; }, done: () => training!.captured },
   { text: `Grow to ${TRAIN_PCT}% of the map`, sub: () => 'Bigger loops claim more land, but your trail is out longer.', done: () => !!game.you && game.pct(game.you) >= TRAIN_PCT },
   { text: 'Grab the ⚡ power-up', sub: () => 'Boost makes you faster for 4 seconds.', enter: () => { training!.picked = false; placeBoost(); }, done: () => training!.picked },

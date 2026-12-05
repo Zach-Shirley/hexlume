@@ -229,5 +229,5 @@ body.training .hud .power { bottom: calc(max(18px, env(safe-area-inset-bottom)) 
 }
 /* Phones in portrait: keep the two buttons in view at the bottom of the scrolling panel. */
 @media (max-width: 520px) {
-  #how .row { position: sticky; bottom: -12px; padding: 10px 0 2px; background: linear-gradient(transparent, var(--panel) 30%); }
+  #how .row { position: sticky; bottom: -16px; margin: 0 -14px -16px; padding: 10px 14px 16px; border-radius: 0 0 22px 22px; background: rgb(24, 13, 23); border-top: 1px solid var(--line); box-shadow: 0 -12px 18px rgba(10, 4, 10, 0.85); }
 }
