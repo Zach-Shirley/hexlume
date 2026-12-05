@@ -1,6 +1,6 @@
 # Hex Territory.io
 
-**Status: v1.6 (December 2026).** Playable on desktop and phones, installable, plays offline.
+**Status: v1.7 (December 2026).** Playable on desktop and phones, installable, plays offline.
 
 Hex Territory.io is a territory game on a glowing hex field. You're an orb of light. Leave your land and you draw a trail behind you. Loop back home and the trail, plus every hex inside the loop, lights up in your colour. Touch a rival's trail and they pop. But if anyone touches yours, or you cross it yourself, you pop instead. Your score is the share of the map that glows in your colour.
 
@@ -22,7 +22,7 @@ Hex Territory.io is a territory game on a glowing hex field. You're an orb of li
   - **Classic:** 11 bots.
   - **Frenzy:** 15 quick bots on a bigger map.
 - **Modes:**
-  - **Endless:** one life, go as big as you can.
+  - **Endless:** one life, go as big as you can. When you pop, the game freezes and offers **one revive per run**: you come back on whatever of your land nobody has taken yet, with a 3-second shield.
   - **Blitz:** a 3-minute round where you respawn after popping. The most land at the buzzer wins.
   - **Teams:** 3 minutes, three colour teams, you plus bots against bots. Teammates can't cut, bump or rob each other, and the team with the most land wins.
 - **Maps:**
@@ -79,7 +79,7 @@ On Git Bash for Windows, set `MSYS_NO_PATHCONV=1` before passing `BASE_PATH`.
 Vite and TypeScript, drawn on a 2D canvas, with no runtime dependencies.
 
 - `src/hex.ts` holds the axial hex grid, a hexagon of radius 28 to 34.
-- `src/game.ts` holds the rules on a fixed 60 Hz step: smooth steering with a turn-rate limit, trails, captures, cuts, head-on bumps and swallowing.
+- `src/game.ts` holds the rules on a fixed 60 Hz step: smooth steering with a turn-rate limit (the human turns about twice as tight as bots, tight enough for a U-turn about one hex wide that never crosses its own trail), trails, captures, cuts, head-on bumps and swallowing.
 - A capture floods outward from the map's edge through every hex you don't own. Whatever the flood can't reach is enclosed and becomes yours. On a hex grid, any two cells that touch share an edge, so a trail can never leak diagonally.
 - `src/bot.ts` holds the bot brains. `src/render.ts` paints the glowing land, trails, orbs and particles.
 - All music and sound effects are synthesised in code with Web Audio (`src/audio.ts`): an original dark synth loop, plus capture chimes, cuts and pops.

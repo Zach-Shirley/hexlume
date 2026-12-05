@@ -3,7 +3,8 @@ import { Grid, makeGrid, cellAt, disk, MapId } from './hex';
 import { BotBrain, makeBrain, botThink, Personality } from './bot';
 
 export const SPEED = 6.4; // world units per second (a hex is ~1.73 wide)
-export const TURN = 3.6; // radians per second
+export const TURN = 3.6; // radians per second (bots)
+export const TURN_YOU = 7; // the human turns much tighter, so a quick U-turn home is possible
 export const SAFE_TAIL = 4; // brushing your newest trail cells never counts as hitting yourself
 
 export type Cause = 'cut' | 'self' | 'crash' | 'swallowed';
@@ -61,6 +62,7 @@ export interface GameOptions {
   powerups?: boolean;
   caution?: number; // multiplies every bot's caution (difficulty)
   pickupCap?: number; // how many power-ups to keep lying around (default scales with player count)
+  turnYou?: number; // radians per second for the human (default TURN_YOU)
 }
 
 export function mulberry32(seed: number) {
@@ -157,6 +159,23 @@ export class Game {
     if (p.brain) p.brain.state = 'home';
   }
 
+  /** Bring a popped player back on whatever of their old land is still free (or a fresh spawn), with a short shield. */
+  revive(p: Player, cells: number[], shield = 3) {
+    const g = this.g;
+    const back = cells.filter(c => this.owner[c] === -1 && this.trailOf[c] === -1);
+    if (!back.length) { this.spawn(p, true); p.shieldUntil = this.time + shield; return; }
+    for (const c of back) this.setOwner(c, p.id);
+    let mx = 0, my = 0;
+    for (const c of back) { mx += g.cx[c]; my += g.cy[c]; }
+    mx /= back.length; my /= back.length;
+    let best = back[0], bd = Infinity;
+    for (const c of back) { const d = Math.hypot(g.cx[c] - mx, g.cy[c] - my); if (d < bd) { bd = d; best = c; } }
+    p.x = g.cx[best]; p.y = g.cy[best];
+    p.cell = best; p.trail = []; p.path = []; p.alive = true; p.bornAt = this.time;
+    p.boostUntil = 0; p.shieldUntil = this.time + shield;
+    p.target = null;
+  }
+
   setOwner(c: number, id: number) {
     const prev = this.owner[c];
     if (prev === id) return;
@@ -199,7 +218,7 @@ export class Game {
     if (p.target !== null) {
       let d = p.target - p.heading;
       d = Math.atan2(Math.sin(d), Math.cos(d));
-      const m = TURN * dt;
+      const m = (p.isBot ? TURN : this.opts.turnYou ?? TURN_YOU) * dt;
       p.heading += Math.max(-m, Math.min(m, d));
     }
     const dist = SPEED * p.speedMul * (this.boosted(p) ? 1.45 : 1) * dt;

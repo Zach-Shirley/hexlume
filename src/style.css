@@ -140,6 +140,9 @@ input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255, 61, 9
 .hud .timer.low { color: #ff6b81; border-color: rgba(255, 61, 99, 0.6); animation: pulse 1s infinite; }
 @keyframes pulse { 50% { transform: translateX(-50%) scale(1.08); } }
 .respawn { position: fixed; left: 50%; top: 42%; transform: translate(-50%, -50%); font-size: 22px; font-weight: 800; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 12px 20px; pointer-events: none; text-align: center; }
+.respawn.offer { pointer-events: auto; top: 46%; padding: 16px 22px; width: min(360px, 90vw); }
+.respawn .rv-row { display: flex; gap: 10px; justify-content: center; margin-top: 12px; }
+.respawn .rv-row .btn { width: auto; padding: 0 18px; white-space: nowrap; font-size: 17px; }
 .respawn small { display: block; font-size: 13px; color: var(--dim); font-weight: 600; margin-top: 2px; }
 .place { font-size: 15px; text-align: center; color: var(--dim); margin: 0; }
 @media (max-width: 520px) {

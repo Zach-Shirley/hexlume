@@ -91,6 +91,8 @@ let runStart = 0, runBest = 0, runOver = false, deathAt = 0, topToastShown = fal
 let kind: Kind = save.kind, blitzEnd = 0, respawnAt = -1, deaths = 0, slowmo = 0;
 let killTimes: number[] = [];
 let lastTick = 0, lastDangerSfx = -9;
+// One revive per Endless run: the game freezes on the pop and offers it.
+let reviveUsed = false, reviveAt = -1, reviveOffer = false, reviveCells: number[] = [], reviveCause = '', reviveDeadline = 0;
 let runLoop = 0, runPickups = 0, lifeStart = 0, runSurvive = 0, runDone: Chal[] = [];
 
 // ---------- training: a guided first game ----------
@@ -350,6 +352,7 @@ function start() {
   topToastShown = false; milestones = new Set();
   runLoop = 0; runPickups = 0; lifeStart = game.time; runSurvive = 0; runDone = []; ensureDay();
   blitzEnd = game.time + BLITZ_SECS; respawnAt = -1; deaths = 0; killTimes = []; slowmo = 0;
+  reviveUsed = false; reviveAt = -1; reviveOffer = false; $('respawn').classList.remove('offer');
   $('timer').hidden = !timed(); $('respawn').hidden = true;
   if (kind === 'teams') feed(`You're on <b style="color:hsl(${save.hue} 100% 72%)">Team ${hueName(save.hue)}</b>. Teammates can't cut you.`);
   keyHeading = null; game.you!.target = null;
@@ -365,11 +368,37 @@ function toMenu() {
   game = newGame(mode, false);
   setRenderer(game);
   state = 'menu'; spectate = game.players[0];
+  reviveAt = -1; reviveOffer = false; $('respawn').classList.remove('offer');
   $('hud').hidden = true; $('stick').hidden = true; $('respawn').hidden = true; $('power').hidden = true;
   paintMenu(); show('menu');
 }
 
-function pause() { if (state !== 'play') return; state = 'paused'; show('paused'); }
+function offerRevive() {
+  reviveAt = -1; reviveOffer = true; reviveDeadline = performance.now() + 10000;
+  keys.clear(); keyHeading = null;
+  const r = $('respawn');
+  r.innerHTML = `${esc(reviveCause)}<span class="rv-row"><button class="btn primary" id="rv-yes" type="button">❤️ Revive</button><button class="btn" id="rv-no" type="button">End run</button></span><em>1 revive per run · you keep the land nobody took</em><small>Run ends in 10…</small>`;
+  r.classList.add('offer'); r.hidden = false;
+  $('rv-yes').addEventListener('click', doRevive);
+  $('rv-no').addEventListener('click', endRun);
+}
+function doRevive() {
+  if (!reviveOffer || !game.you) return;
+  reviveOffer = false; reviveUsed = true;
+  const r = $('respawn'); r.hidden = true; r.classList.remove('offer');
+  game.revive(game.you, reviveCells);
+  lifeStart = game.time; keyHeading = null; last = performance.now(); acc = 0;
+  audio.sfxPower('guard'); toast('❤️ Revived!', game.you.hue);
+  feed('❤️ Revived with a 3s shield. That was your one revive.');
+}
+function endRun() {
+  if (!reviveOffer) return;
+  reviveOffer = false;
+  const r = $('respawn'); r.hidden = true; r.classList.remove('offer');
+  runOver = true; deathAt = game.time;
+  gameOver(reviveCause);
+}
+function pause() { if (state !== 'play' || reviveOffer) return; state = 'paused'; show('paused'); }
 function resume() { if (state !== 'paused') return; state = 'play'; show(null); last = performance.now(); }
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 
@@ -385,6 +414,11 @@ function keyVector() {
   if (x || y) keyHeading = Math.atan2(y, x);
 }
 window.addEventListener('keydown', e => {
+  if (reviveOffer) {
+    if (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyR') { e.preventDefault(); doRevive(); }
+    else if (e.code === 'Escape') endRun();
+    return;
+  }
   if (KEYMAP[e.code]) { e.preventDefault(); keys.add(e.code); keyVector(); if (game.you) game.you.target = keyHeading; }
   else if (e.code === 'KeyP' || e.code === 'Escape') { if (state === 'play') pause(); else if (state === 'paused') resume(); }
   else if (e.code === 'Enter' && state === 'over' && !$('over').hidden) start();
@@ -504,6 +538,8 @@ function handleEvents() {
         } else if (timed()) {
           deaths++; respawnAt = game.time + 3;
           $('respawn').innerHTML = `${esc(cause)}<small>Back in 3…</small>`; $('respawn').hidden = false;
+        } else if (!reviveUsed) {
+          reviveAt = game.time + 0.45; reviveCause = cause; spectate = null;
         } else {
           runOver = true; deathAt = game.time; spectate = null;
           const run = runId; setTimeout(() => { if (run === runId) gameOver(cause); }, 1100);
@@ -523,6 +559,7 @@ function handleEvents() {
     } else if (e.type === 'death') {
       const v = game.players[e.id];
       renderer.burst(e.x, e.y, v.hue, 36, 5);
+      if (v === game.you) reviveCells = e.cells;
     } else if (e.type === 'pickup') {
       const look = POWER_LOOK[e.kind];
       renderer.burst(e.x, e.y, look.hue, 18, 3, 75);
@@ -600,7 +637,7 @@ function frame(now: number) {
   let dt = (now - last) / 1000; last = now;
   if (dt > 0.25) dt = 0.25;
   if (slowmo > 0) { slowmo -= dt; dt *= 0.35; }
-  const running = state === 'play' || state === 'over' || state === 'menu';
+  const running = (state === 'play' || state === 'over' || state === 'menu') && !reviveOffer;
   if (running) {
     acc += dt;
     while (acc >= DT) {
@@ -609,7 +646,13 @@ function frame(now: number) {
       game.step(DT); acc -= DT;
       if (state !== 'play' && state !== 'over' && state !== 'menu') break;
       handleEvents();
+      if (reviveAt > 0 && game.time >= reviveAt) { offerRevive(); break; }
     }
+  }
+  if (reviveOffer) {
+    const s = Math.ceil((reviveDeadline - now) / 1000);
+    const sm = $('respawn').querySelector('small'); if (sm) sm.textContent = `Run ends in ${Math.max(1, s)}…`;
+    if (now >= reviveDeadline) endRun();
   }
   const you = game.you;
   if (you && you.alive) runBest = Math.max(runBest, game.pct(you));

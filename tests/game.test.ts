@@ -224,3 +224,29 @@ describe('daily challenges', () => {
     expect(progressText({ id: 'x', kind: 'survive', goal: 180, text: '' }, 100.7)).toBe('100/180s');
   });
 });
+
+describe('revive', () => {
+  it('brings you back on the land still free, with a shield', () => {
+    const g = solo(); placeAt(g, 0, 0);
+    const p = g.you!;
+    g.kill(p, p, 'self');
+    const death = g.events.find(e => e.type === 'death') as { cells: number[] };
+    expect(p.alive).toBe(false);
+    expect(p.land).toBe(0);
+    g.setOwner(death.cells[0], -1); // still free
+    g.revive(p, death.cells);
+    expect(p.alive).toBe(true);
+    expect(p.land).toBe(death.cells.length);
+    expect(g.shielded(p)).toBe(true);
+  });
+  it('the human turns tighter than bots and a hard U-turn is safe', () => {
+    for (let i = 0; i < 24; i++) {
+      const g = solo(); const p = g.you!;
+      const h = (i / 24) * Math.PI * 2; p.heading = h; p.target = h;
+      for (let t = 0; t < 50; t++) g.step(1 / 60);
+      p.target = h + Math.PI;
+      for (let t = 0; t < 90 && p.alive; t++) g.step(1 / 60);
+      expect(p.alive).toBe(true);
+    }
+  });
+});
