@@ -128,9 +128,9 @@ input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255, 61, 9
 .sc-value { grid-row: 2; font-weight: 800; font-size: 15px; }
 .sc-arrow { grid-row: 1 / 3; grid-column: 2; font-size: 26px; color: var(--accent); line-height: 1; }
 .seg.two { grid-template-columns: repeat(2, 1fr); }
-.maps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.maps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
 .maps button, .skins button { font: inherit; color: var(--dim); background: rgba(0, 0, 0, 0.3); border: 1px solid transparent; border-radius: 14px; padding: 6px 2px 5px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 12px; font-weight: 800; min-height: 48px; }
-.maps button canvas { width: 54px; height: 54px; }
+.maps button canvas { width: 48px; height: 48px; }
 .maps button[aria-pressed='true'], .skins button[aria-pressed='true'] { color: #fff; border-color: var(--accent); background: rgba(255, 61, 99, 0.16); box-shadow: 0 0 16px rgba(255, 61, 99, 0.25); }
 .skins { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
 .skins button canvas { width: 40px; height: 40px; }
@@ -165,7 +165,7 @@ input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255, 61, 9
 .seg.four { grid-template-columns: repeat(4, 1fr); }
 .seg.four button { min-height: 38px; font-size: 13px; }
 .power { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(max(18px, env(safe-area-inset-bottom)) + 100px); font-size: 14px; font-weight: 800; padding: 3px 10px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); white-space: nowrap; }
-.maps { grid-template-columns: repeat(4, 1fr); }
+.maps { grid-template-columns: repeat(5, 1fr); }
 @media (max-height: 520px) and (min-width: 600px) {
   .panel.wide h2 { font-size: 20px; }
   .maps button { min-height: 0; padding: 3px 2px; font-size: 11px; }
@@ -230,4 +230,12 @@ body.training .hud .power { bottom: calc(max(18px, env(safe-area-inset-bottom)) 
 /* Phones in portrait: keep the two buttons in view at the bottom of the scrolling panel. */
 @media (max-width: 520px) {
   #how .row { position: sticky; bottom: -16px; margin: 0 -14px -16px; padding: 10px 14px 16px; border-radius: 0 0 22px 22px; background: rgb(24, 13, 23); border-top: 1px solid var(--line); box-shadow: 0 -12px 18px rgba(10, 4, 10, 0.85); }
+}
+/* Long toasts (challenge names) wrap instead of running under the HUD. */
+.toast { white-space: normal; text-align: center; width: max-content; max-width: min(88vw, 620px); line-height: 1.1; }
+@media (max-height: 500px) {
+  .toast { top: 46%; font-size: 20px; max-width: min(52vw, 420px); }
+  .daily .dn { display: none; }
+  .daily { padding: 5px 8px; gap: 1px; font-size: 11px; }
+  #menu .best { display: none; }
 }

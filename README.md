@@ -1,6 +1,6 @@
 # Hex Territory.io
 
-**Status: v1.5 (December 2026).** Playable on desktop and phones, installable, plays offline.
+**Status: v1.6 (December 2026).** Playable on desktop and phones, installable, plays offline.
 
 Hex Territory.io is a territory game on a glowing hex field. You're an orb of light. Leave your land and you draw a trail behind you. Loop back home and the trail, plus every hex inside the loop, lights up in your colour. Touch a rival's trail and they pop. But if anyone touches yours, or you cross it yourself, you pop instead. Your score is the share of the map that glows in your colour.
 
@@ -34,6 +34,8 @@ Hex Territory.io is a territory game on a glowing hex field. You're an orb of li
   - **Comb:** lots of little pits.
   - **Star:** six sharp points.
   - **Swirl:** three curling walls.
+  - **Lanes:** two long walls split the field into three lanes, open at both ends.
+  - **Fins:** six short walls jut in from the rim, with small stubs nearer the middle.
   - Pits count as enclosable: loop around one and you claim the land around it.
 - **Daily challenges:** the menu shows three missions for today (easy, medium, hard), the same for everyone on that date. Examples: cut 3 rivals in one game, claim 60 hexes with one loop, stay alive for 90 seconds, win a Blitz or Teams round. Progress counts from any arena or mode, and a toast pops the moment you finish one.
 - **Orb styles:** Glow and Halo are free. Star unlocks at 8% of the map, Gem at 15%, Orbit at 25% or a Blitz win, and Comet after 6 daily challenges.
@@ -43,6 +45,7 @@ Hex Territory.io is a territory game on a glowing hex field. You're an orb of li
   - **Burst:** claims the hexes around you on the spot.
   - Bots grab them too.
 - **Bot difficulty** (Easy, Normal or Hard) is set apart from arena size. It scales bot speed, reaction time, how hard they hunt you, how long your spawn shield lasts and how careful they are. Easy and Hard keep their own best scores.
+- Sound cues: a soft warning blip when a rival is about to reach your trail, chimes for 10/25/50/75% and finished challenges, and a ticking clock in the last 10 seconds of Blitz and Teams.
 - When a rival closes in on your trail, a red ring and **!** mark it. If it's off screen, a red arrow on the screen edge points at it. When it's very close, the screen edge pulses red.
 - Each arena and mode saves your best share of the map on your device. **Records** keeps your best games (name, arena, mode, map, difficulty and date), with All, Endless, Blitz and Teams tabs.
 
@@ -84,7 +87,7 @@ Vite and TypeScript, drawn on a 2D canvas, with no runtime dependencies.
 
 ## Verification
 
-- `npm test` (22 tests):
+- `npm test` (24 tests):
   - hex grid round-trips;
   - a loop captures its trail and the inside;
   - trails aren't land until the loop closes;
@@ -93,7 +96,7 @@ Vite and TypeScript, drawn on a 2D canvas, with no runtime dependencies.
   - swallowing;
   - the spawn shield;
   - Guard, Boost, Burst and pickup collection;
-  - every map (all eight) is one connected piece with room to spawn;
+  - every map (all ten) is one connected piece with room to spawn;
   - teammates can't cut or rob each other;
   - a loop around the Crater pit claims the ring;
   - a 12-bot arena running 4 minutes with land counts that stay consistent;

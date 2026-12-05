@@ -90,6 +90,7 @@ let spectate: Player | null = null;
 let runStart = 0, runBest = 0, runOver = false, deathAt = 0, topToastShown = false, milestones = new Set<number>();
 let kind: Kind = save.kind, blitzEnd = 0, respawnAt = -1, deaths = 0, slowmo = 0;
 let killTimes: number[] = [];
+let lastTick = 0, lastDangerSfx = -9;
 let runLoop = 0, runPickups = 0, lifeStart = 0, runSurvive = 0, runDone: Chal[] = [];
 
 // ---------- training: a guided first game ----------
@@ -150,7 +151,7 @@ function stepTraining() {
   const t = training, st = STEPS[t.step];
   if (t.step === 3 && !t.picked && !game.pickups.length) placeBoost(); // swallowed or stolen: put another one down
   if (!st.done() || game.time - t.stepAt < 0.6) return;
-  audio.sfxCapture(30); toast('✓ Nice!', 140);
+  audio.sfxStep(); toast('✓ Nice!', 140);
   t.step++; t.stepAt = game.time;
   if (t.step >= STEPS.length) { finishTraining(); return; }
   STEPS[t.step].enter?.();
@@ -542,7 +543,7 @@ function runStats(win = false): RunStats {
 }
 function checkChallenges() {
   if (training) return;
-  for (const c of creditChallenges(runStats())) { runDone.push(c); toast(`✓ Challenge: ${c.text}`, 140); audio.sfxPower('guard'); }
+  for (const c of creditChallenges(runStats())) { runDone.push(c); toast(`✓ Challenge: ${c.text}`, 140); audio.sfxChallenge(); }
 }
 
 function gameOver(cause: string) {
@@ -614,7 +615,11 @@ function frame(now: number) {
   if (you && you.alive) runBest = Math.max(runBest, game.pct(you));
   if (you && state === 'play' && (timed() || training)) {
     const left = Math.max(0, blitzEnd - game.time);
-    if (timed()) { const t = $('timer'); t.textContent = fmtTime(Math.ceil(left)); t.classList.toggle('low', left <= 20); }
+    if (timed()) {
+      const t = $('timer'); t.textContent = fmtTime(Math.ceil(left)); t.classList.toggle('low', left <= 20);
+      const sec = Math.ceil(left);
+      if (sec <= 10 && sec > 0 && sec !== lastTick) { lastTick = sec; audio.sfxTick(sec === 1); }
+    }
     if (respawnAt > 0) {
       const s = Math.ceil(respawnAt - game.time);
       const sm = $('respawn').querySelector('small'); if (sm) sm.textContent = `Back in ${Math.max(1, s)}…`;
@@ -641,6 +646,7 @@ function frame(now: number) {
     }
   }
   renderer.threats = threats.slice(0, 3);
+  if (danger && game.time - lastDangerSfx > 1.2) { lastDangerSfx = game.time; audio.sfxDanger(); }
   renderer.danger += (danger - renderer.danger) * Math.min(1, dt * 6);
   if (you && state !== 'menu') {
     const pw = $('power');
@@ -672,7 +678,7 @@ function frame(now: number) {
     // Milestones
     if (you.alive && state === 'play') {
       const pc = game.pct(you);
-      for (const m of [10, 25, 50, 75]) if (pc >= m && !milestones.has(m)) { milestones.add(m); toast(`${m}% lit!`, you.hue); }
+      for (const m of [10, 25, 50, 75]) if (pc >= m && !milestones.has(m)) { milestones.add(m); toast(`${m}% lit!`, you.hue); audio.sfxMilestone([10, 25, 50, 75].indexOf(m)); }
       const r = game.ranking();
       if (!topToastShown && r[0] === you && game.time - runStart > 5 && r.length > 1 && you.land > r[1].land) { topToastShown = true; toast('#1 on the board!', you.hue); }
     }

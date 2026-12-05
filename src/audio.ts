@@ -115,3 +115,39 @@ export function sfxPower(kind: 'boost' | 'guard' | 'burst') {
   else if (kind === 'guard') { [76, 83, 88].forEach((n, i) => tone(mtof(n), t + i * 0.04, 0.5, 'sine', 0.12, sfxBus, 0.01)); }
   else { noise(t, 0.25, 0.14, sfxBus, 500); [64, 71, 76, 83].forEach((n, i) => tone(mtof(n), t + i * 0.03, 0.3, 'triangle', 0.12, sfxBus)); }
 }
+// Soft two-note warning blip for a rival near your trail (called about once a second, so quiet and short).
+export function sfxDanger() {
+  const a = ctx(); if (!a) return; const t = a.currentTime;
+  tone(mtof(72), t, 0.09, 'sine', 0.06, sfxBus, 0.006);
+  tone(mtof(67), t + 0.1, 0.12, 'sine', 0.05, sfxBus, 0.006);
+}
+// Bright rising arpeggio for hitting a map-share milestone (10/25/50/75%); higher levels add notes and a sparkle.
+export function sfxMilestone(level: number) {
+  const a = ctx(); if (!a) return; const t = a.currentTime;
+  const l = Math.max(0, Math.min(3, Math.round(level)));
+  const notes = [72, 76, 79, 84, 88, 91].slice(0, 3 + l);
+  notes.forEach((n, i) => tone(mtof(n), t + i * 0.07, 0.4 + l * 0.08, 'triangle', 0.13, sfxBus, 0.005));
+  if (l >= 2) tone(mtof(96), t + notes.length * 0.07, 0.5, 'sine', 0.08, sfxBus, 0.005);
+  if (l >= 3) [60, 67].forEach(n => tone(mtof(n), t, 0.7, 'sine', 0.1, sfxBus, 0.02));
+}
+// Clock tick for the last 10 seconds of a timed round; the final one is higher and louder.
+export function sfxTick(final: boolean) {
+  const a = ctx(); if (!a) return; const t = a.currentTime;
+  tone(mtof(final ? 88 : 81), t, 0.05, 'square', final ? 0.09 : 0.06, sfxBus, 0.001, 3500);
+  noise(t, 0.02, final ? 0.05 : 0.03, sfxBus, 4000);
+}
+// Short sparkly achievement chime, higher and glassier than the capture arpeggio.
+export function sfxChallenge() {
+  const a = ctx(); if (!a) return; const t = a.currentTime;
+  [79, 83, 86, 91, 95].forEach((n, i) => {
+    tone(mtof(n), t + i * 0.06, 0.45, 'sine', 0.11, sfxBus, 0.004);
+    tone(mtof(n + 12), t + i * 0.06 + 0.02, 0.2, 'sine', 0.04, sfxBus, 0.003);
+  });
+  tone(mtof(67), t, 0.6, 'triangle', 0.08, sfxBus, 0.02);
+}
+// Gentle positive two-note confirm for finishing a training step.
+export function sfxStep() {
+  const a = ctx(); if (!a) return; const t = a.currentTime;
+  tone(mtof(72), t, 0.18, 'triangle', 0.1, sfxBus, 0.005);
+  tone(mtof(79), t + 0.09, 0.3, 'triangle', 0.1, sfxBus, 0.005);
+}

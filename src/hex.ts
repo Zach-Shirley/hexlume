@@ -16,7 +16,7 @@ export interface Grid {
 
 export const DIRS: [number, number][] = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
 
-export type MapId = 'hive' | 'crater' | 'petals' | 'rift' | 'atoll' | 'comb' | 'star' | 'swirl';
+export type MapId = 'hive' | 'crater' | 'petals' | 'rift' | 'atoll' | 'comb' | 'star' | 'swirl' | 'lanes' | 'fins';
 
 export const MAPS: Record<MapId, { name: string; blurb: string }> = {
   hive: { name: 'Hive', blurb: 'One big open hex' },
@@ -27,6 +27,8 @@ export const MAPS: Record<MapId, { name: string; blurb: string }> = {
   comb: { name: 'Comb', blurb: 'Lots of little pits' },
   star: { name: 'Star', blurb: 'Six sharp points' },
   swirl: { name: 'Swirl', blurb: 'Three curling walls' },
+  lanes: { name: 'Lanes', blurb: 'Three wide lanes, open at the ends' },
+  fins: { name: 'Fins', blurb: 'Short walls jutting in from the rim' },
 };
 
 /** Which cells of the big hexagon a map keeps. */
@@ -76,6 +78,21 @@ function keep(map: MapId, R: number, q: number, r: number): boolean {
       const a = (k * 2 * Math.PI) / 3 + rad * 0.06;
       const da = Math.atan2(Math.sin(ang - a), Math.cos(ang - a));
       if (Math.abs(da) * rad < 1.9) return false;
+    }
+    return true;
+  }
+  if (map === 'lanes') {
+    // Two long horizontal walls split the board into three lanes; both ends stay open.
+    const span = R * SQRT3;
+    return !([-R * 0.5, R * 0.5].some(wy => Math.abs(y - wy * 1.5 * 0.7) < 1.9) && Math.abs(x) < span * 0.62);
+  }
+  if (map === 'fins') {
+    // Six short walls poke in from the rim and six tiny stubs sit nearer the middle; nothing closes off.
+    const rad = Math.hypot(x, y), ang = Math.atan2(y, x), Rw = R * 1.5;
+    const near = (a: number) => Math.abs(Math.atan2(Math.sin(ang - a), Math.cos(ang - a))) * rad;
+    for (let k = 0; k < 6; k++) {
+      if (rad > Rw * 0.5 && rad < Rw * 0.88 && near(Math.PI / 6 + (k * Math.PI) / 3) < 1.6) return false;
+      if (rad > 8 && rad < 15 && near((k * Math.PI) / 3) < 1.6) return false;
     }
     return true;
   }

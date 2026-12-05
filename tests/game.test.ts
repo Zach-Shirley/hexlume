@@ -176,7 +176,7 @@ describe('teams', () => {
 });
 
 describe('maps', () => {
-  const ids = ['hive', 'crater', 'petals', 'rift', 'atoll', 'comb', 'star', 'swirl'] as const;
+  const ids = ['hive', 'crater', 'petals', 'rift', 'atoll', 'comb', 'star', 'swirl', 'lanes', 'fins'] as const;
   it.each(ids)('%s is one connected piece with room to spawn', id => {
     const g = makeGrid(31, id);
     const seen = new Set([g.cells[0]]); const stack = [g.cells[0]];
