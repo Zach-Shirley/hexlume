@@ -2,7 +2,7 @@ import './style.css';
 import { Game, BotSpec, Player, Cause } from './game';
 import type { Personality } from './bot';
 import { Renderer, SKINS, drawOrb, POWER_LOOK } from './render';
-import { MAPS, MapId, makeGrid } from './hex';
+import { MAPS, MapId, makeGrid, cellAt } from './hex';
 import * as audio from './audio';
 import { Chal, RunStats, dailySet, dayKey, done as chalDone, value as chalValue, progressText } from './challenges';
 
@@ -30,9 +30,9 @@ const canvas = $<HTMLCanvasElement>('scene');
 
 // ---------- saved settings ----------
 interface Rec { n: string; p: number; m: Mode; k: Kind; map: MapId; d: string; df?: Diff }
-interface Save { diff: Diff; powerups: boolean; records: Rec[]; name: string; hue: number; mode: Mode; kind: Kind; map: MapId; skin: number; best: Record<string, number>; blitzWins: number; music: boolean; sfx: boolean; seenHow: boolean; daily: { day: string; best: Record<string, number>; done: string[] }; chals: number }
+interface Save { diff: Diff; powerups: boolean; records: Rec[]; name: string; hue: number; mode: Mode; kind: Kind; map: MapId; skin: number; best: Record<string, number>; blitzWins: number; music: boolean; sfx: boolean; seenHow: boolean; trained: boolean; daily: { day: string; best: Record<string, number>; done: string[] }; chals: number }
 const KEY = 'hexlume.v1';
-const save: Save = { diff: 'normal', powerups: true, records: [], name: '', hue: 350, mode: 'classic', kind: 'endless', map: 'hive', skin: 0, best: {}, blitzWins: 0, music: true, sfx: true, seenHow: false, daily: { day: '', best: {}, done: [] }, chals: 0 };
+const save: Save = { diff: 'normal', powerups: true, records: [], name: '', hue: 350, mode: 'classic', kind: 'endless', map: 'hive', skin: 0, best: {}, blitzWins: 0, music: true, sfx: true, seenHow: false, trained: false, daily: { day: '', best: {}, done: [] }, chals: 0 };
 try { Object.assign(save, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* fresh save */ }
 const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* private mode */ } };
 audio.setMusic(save.music); audio.setSfx(save.sfx);
@@ -91,8 +91,81 @@ let runStart = 0, runBest = 0, runOver = false, deathAt = 0, topToastShown = fal
 let kind: Kind = save.kind, blitzEnd = 0, respawnAt = -1, deaths = 0, slowmo = 0;
 let killTimes: number[] = [];
 let runLoop = 0, runPickups = 0, lifeStart = 0, runSurvive = 0, runDone: Chal[] = [];
+
+// ---------- training: a guided first game ----------
+interface TStep { text: string; sub: () => string; enter?: () => void; done: () => boolean }
+let training: { step: number; captured: boolean; picked: boolean; cut: boolean; dummy: number; stepAt: number } | null = null;
+const coarse = () => window.matchMedia?.('(pointer: coarse)').matches;
+const TRAIN_PCT = 6;
+function placeBoost() {
+  const you = game.you!, g = game.g;
+  for (const d of [6, 5, 7, 4, 8]) for (const turn of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, Math.PI]) {
+    const a = you.heading + turn, c = makeCellNear(you.x + Math.cos(a) * d, you.y + Math.sin(a) * d);
+    if (c < 0 || game.owner[c] !== -1 || game.trailOf[c] !== -1) continue;
+    game.pickups = [{ kind: 'boost', x: g.cx[c], y: g.cy[c], cell: c, born: game.time }];
+    return;
+  }
+}
+function makeCellNear(x: number, y: number) { return cellAt(game.g, x, y); }
+const STEPS: TStep[] = [
+  { text: 'Steer out of your land', sub: () => coarse() ? 'Drag anywhere on the screen like a joystick.' : 'Point with your mouse, or use the arrow keys / W A S D.', done: () => (game.you?.trail.length ?? 0) >= 4 },
+  { text: 'Curve back home to close the loop', sub: () => 'Everything inside your loop lights up in your colour.', enter: () => { training!.captured = false; }, done: () => training!.captured },
+  { text: `Grow to ${TRAIN_PCT}% of the map`, sub: () => 'Bigger loops claim more land, but your trail is out longer.', done: () => !!game.you && game.pct(game.you) >= TRAIN_PCT },
+  { text: 'Grab the ⚡ power-up', sub: () => 'Boost makes you faster for 4 seconds.', enter: () => { training!.picked = false; placeBoost(); }, done: () => training!.picked },
+  { text: 'Cut Dummy\'s trail!', sub: () => 'Follow the gold arrow and touch the line Dummy draws while it\'s away from home.', enter: () => { training!.cut = false; renderer.pointAt = training!.dummy; }, done: () => training!.cut },
+];
+function startTraining() {
+  audio.unlock();
+  if (save.music) audio.startMusic();
+  runId++;
+  training = { step: 0, captured: false, picked: false, cut: false, dummy: 1, stepAt: 0 };
+  game = new Game({
+    radius: 18, map: 'hive', powerups: true, pickupCap: 0, respawn: true,
+    bots: [{ name: 'Dummy', hue: (save.hue + 180) % 360, personality: 'reckless' }],
+    botSpeed: 0.55, botThink: 0.2, huntYou: 0, youGrace: 1e9, shield: 1e9, caution: 1,
+    player: { name: save.name.trim() || 'You', hue: save.hue, skin: save.skin },
+  });
+  setRenderer(game);
+  renderer.camX = game.you!.x; renderer.camY = game.you!.y; renderer.zoom = 1;
+  spectate = null; state = 'play'; runStart = game.time; runBest = 0; runOver = false;
+  topToastShown = true; milestones = new Set([10, 25, 50, 75]);
+  respawnAt = -1; deaths = 0; killTimes = []; slowmo = 0; lifeStart = game.time;
+  keyHeading = null; game.you!.target = null;
+  $('timer').hidden = true; $('respawn').hidden = true;
+  $('hud').hidden = false; $('feed').innerHTML = ''; document.body.classList.add('training');
+  show(null); paintCoach();
+}
+function paintCoach() {
+  const c = $('coach');
+  if (!training || state === 'menu') { c.hidden = true; return; }
+  const st = STEPS[training.step];
+  c.hidden = false;
+  $('coach-step').textContent = `${training.step + 1}/${STEPS.length}`;
+  $('coach-text').textContent = st.text;
+  $('coach-sub').textContent = st.sub();
+  c.classList.remove('pop'); void c.offsetWidth; c.classList.add('pop');
+}
+function stepTraining() {
+  if (!training || state !== 'play' || !game.you?.alive) return;
+  const t = training, st = STEPS[t.step];
+  if (t.step === 3 && !t.picked && !game.pickups.length) placeBoost(); // swallowed or stolen: put another one down
+  if (!st.done() || game.time - t.stepAt < 0.6) return;
+  audio.sfxCapture(30); toast('✓ Nice!', 140);
+  t.step++; t.stepAt = game.time;
+  if (t.step >= STEPS.length) { finishTraining(); return; }
+  STEPS[t.step].enter?.();
+  paintCoach();
+}
+function finishTraining() {
+  save.trained = true; persist();
+  renderer.pointAt = null; state = 'over';
+  $('coach').hidden = true;
+  show('trained');
+}
+function endTraining() { training = null; renderer.pointAt = null; $('coach').hidden = true; document.body.classList.remove('training'); }
+
 const bestKey = () => (kind === 'endless' ? mode : `${mode}-${kind}`) + (save.diff === 'normal' ? '' : `-${save.diff}`);
-const timed = () => kind !== 'endless';
+const timed = () => !training && kind !== 'endless';
 const KIND_LABEL: Record<Kind, string> = { endless: 'Endless', blitz: 'Blitz 3:00', teams: 'Teams 3:00' };
 const bestAny = () => Math.max(0, ...Object.values(save.best));
 const COMET = 5, COMET_CHALS = 6;
@@ -243,7 +316,7 @@ $('music-btn').addEventListener('click', toggleMusic); $('music-btn2').addEventL
 $('sfx-btn').addEventListener('click', toggleSfx); $('sfx-btn2').addEventListener('click', toggleSfx);
 
 function show(id: string | null) {
-  for (const o of ['menu', 'setup', 'records', 'how', 'paused', 'over']) $(o).hidden = o !== id;
+  for (const o of ['menu', 'setup', 'records', 'how', 'paused', 'over', 'trained']) $(o).hidden = o !== id;
 }
 $('how-btn').addEventListener('click', () => { audio.sfxClick(); show('how'); });
 $('how-close').addEventListener('click', () => {
@@ -251,6 +324,10 @@ $('how-close').addEventListener('click', () => {
   if (pendingStart) { pendingStart = false; start(); } else show('menu');
 });
 $('play').addEventListener('click', () => start());
+$('train-btn').addEventListener('click', () => { audio.sfxClick(); save.seenHow = true; persist(); pendingStart = false; startTraining(); });
+$('menu-train').addEventListener('click', () => { audio.sfxClick(); startTraining(); });
+$('trained-play').addEventListener('click', () => start());
+$('trained-menu').addEventListener('click', () => toMenu());
 $('again').addEventListener('click', () => start());
 $('to-menu').addEventListener('click', () => toMenu());
 $('resume').addEventListener('click', () => resume());
@@ -263,6 +340,7 @@ function start() {
   audio.unlock();
   if (save.music) audio.startMusic();
   if (!save.seenHow) { pendingStart = true; show('how'); return; }
+  endTraining();
   runId++;
   game = newGame(mode, true);
   setRenderer(game);
@@ -281,6 +359,7 @@ function start() {
 
 function toMenu() {
   audio.sfxClick();
+  endTraining();
   runId++;
   game = newGame(mode, false);
   setRenderer(game);
@@ -407,6 +486,7 @@ function handleEvents() {
       if (p === you && state !== 'menu') {
         if (e.cells.length) audio.sfxCapture(e.cells.length);
         runLoop = Math.max(runLoop, e.cells.length);
+        if (training && e.cells.length) training.captured = true;
         const gain = (e.cells.length / game.total) * 100;
         if (gain >= 1.5) toast(`+${gain.toFixed(1)}%`, p.hue);
       }
@@ -417,7 +497,10 @@ function handleEvents() {
         audio.sfxDeath(); renderer.shake = 14; slowmo = 0.9;
         runSurvive = Math.max(runSurvive, game.time - lifeStart);
         const cause = CAUSE_TEXT[e.cause](k);
-        if (timed()) {
+        if (training) {
+          respawnAt = game.time + 2;
+          $('respawn').innerHTML = `${esc(cause)}${e.cause === 'self' ? '<em>Turn wider so you don\'t cross your own line.</em>' : ''}<small>Back in 2…</small>`; $('respawn').hidden = false;
+        } else if (timed()) {
           deaths++; respawnAt = game.time + 3;
           $('respawn').innerHTML = `${esc(cause)}<small>Back in 3…</small>`; $('respawn').hidden = false;
         } else {
@@ -426,6 +509,7 @@ function handleEvents() {
         }
       } else if (k === you) {
         audio.sfxKill(); renderer.shake = 6;
+        if (training) training.cut = true;
         killTimes = killTimes.filter(t => game.time - t < 6); killTimes.push(game.time);
         const streak = ['', '', 'Double cut!', 'Triple cut!'][killTimes.length] ?? 'Unstoppable!';
         toast(streak || (e.cause === 'swallowed' ? `Swallowed ${v.name}!` : `Cut! ${v.name} popped`), v.hue);
@@ -443,6 +527,7 @@ function handleEvents() {
       renderer.burst(e.x, e.y, look.hue, 18, 3, 75);
       if (game.players[e.id] === you && state === 'play') {
         audio.sfxPower(e.kind); runPickups++;
+        if (training) training.picked = true;
         toast(e.kind === 'boost' ? '⚡ Boost!' : e.kind === 'guard' ? '🛡️ Guard!' : '✸ Burst!', look.hue);
       }
     }
@@ -456,6 +541,7 @@ function runStats(win = false): RunStats {
   return { pct: runBest, cuts: you.kills, loop: runLoop, pickups: runPickups, survive: Math.max(runSurvive, life), win };
 }
 function checkChallenges() {
+  if (training) return;
   for (const c of creditChallenges(runStats())) { runDone.push(c); toast(`✓ Challenge: ${c.text}`, 140); audio.sfxPower('guard'); }
 }
 
@@ -526,29 +612,35 @@ function frame(now: number) {
   }
   const you = game.you;
   if (you && you.alive) runBest = Math.max(runBest, game.pct(you));
-  if (you && state === 'play' && timed()) {
+  if (you && state === 'play' && (timed() || training)) {
     const left = Math.max(0, blitzEnd - game.time);
-    const t = $('timer'); t.textContent = fmtTime(Math.ceil(left)); t.classList.toggle('low', left <= 20);
+    if (timed()) { const t = $('timer'); t.textContent = fmtTime(Math.ceil(left)); t.classList.toggle('low', left <= 20); }
     if (respawnAt > 0) {
       const s = Math.ceil(respawnAt - game.time);
       const sm = $('respawn').querySelector('small'); if (sm) sm.textContent = `Back in ${Math.max(1, s)}…`;
-      if (game.time >= respawnAt) { respawnAt = -1; game.spawn(you, true); lifeStart = game.time; $('respawn').hidden = true; keyHeading = null; feed(`🛡️ Shield on for ${MODES[mode].shield}s`); }
+      if (game.time >= respawnAt) { respawnAt = -1; game.spawn(you, true); lifeStart = game.time; $('respawn').hidden = true; keyHeading = null; if (training) { if (training.step === 3) placeBoost(); } else feed(`🛡️ Shield on for ${MODES[mode].shield}s`); }
     }
-    if (left <= 0) gameOver(you.alive ? 'Time!' : 'Time! You were popped at the buzzer.');
+    stepTraining();
+    if (timed() && left <= 0) gameOver(you.alive ? 'Time!' : 'Time! You were popped at the buzzer.');
   }
   // Danger: a rival's head is close to your trail
+  // Danger: rivals closing on your trail get a red marker (or an edge arrow when off screen); very close ones also pulse the screen edge.
   let danger = 0;
+  const threats: number[] = [];
   if (you && you.alive && you.trail.length && state === 'play' && !game.shielded(you)) {
     const g = game.g;
     for (const o of game.players) {
       if (o === you || !o.alive || game.ally(o, you)) continue;
+      let near = Infinity;
       for (let i = 0; i < you.trail.length; i += 2) {
         const c = you.trail[i];
-        if (Math.hypot(o.x - g.cx[c], o.y - g.cy[c]) < 4.5) { danger = 1; break; }
+        near = Math.min(near, Math.hypot(o.x - g.cx[c], o.y - g.cy[c]));
       }
-      if (danger) break;
+      if (near < 9) threats.push(o.id);
+      if (near < 4.5) danger = 1;
     }
   }
+  renderer.threats = threats.slice(0, 3);
   renderer.danger += (danger - renderer.danger) * Math.min(1, dt * 6);
   if (you && state !== 'menu') {
     const pw = $('power');
@@ -600,7 +692,7 @@ spectate = game.players[0];
 
 // Dev/test hook used by the automated play-tests.
 (window as unknown as Record<string, unknown>).__hex = {
-  get game() { return game; }, get state() { return state; }, start, toMenu, get save() { return save; }, get today() { return today; },
+  get game() { return game; }, get state() { return state; }, get training() { return training; }, get renderer() { return renderer; }, startTraining, start, toMenu, get save() { return save; }, get today() { return today; },
   setMode: (m: Mode) => { mode = m; paintMenu(); },
 };
 

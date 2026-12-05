@@ -60,6 +60,7 @@ export interface GameOptions {
   shield?: number; // seconds after spawning when the human's trail can't be cut
   powerups?: boolean;
   caution?: number; // multiplies every bot's caution (difficulty)
+  pickupCap?: number; // how many power-ups to keep lying around (default scales with player count)
 }
 
 export function mulberry32(seed: number) {
@@ -310,7 +311,7 @@ export class Game {
   /** Keep a few power-ups lying on open ground, and hand them to whoever touches one. */
   stepPickups() {
     const g = this.g;
-    const want = Math.max(3, Math.round(this.players.length * 0.45));
+    const want = this.opts.pickupCap ?? Math.max(3, Math.round(this.players.length * 0.45));
     this.pickupClock -= 1 / 60;
     if (this.pickups.length < want && this.pickupClock <= 0) {
       this.pickupClock = 1.5;

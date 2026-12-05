@@ -31,6 +31,7 @@
     <div class="feed" id="feed"></div>
     <div class="toast" id="toast"></div>
     <div class="respawn" id="respawn" hidden></div>
+    <div class="coach" id="coach" hidden><span class="cs" id="coach-step">1/5</span><b id="coach-text"></b><small id="coach-sub"></small></div>
     <div class="stick" id="stick" hidden><div class="knob" id="knob"></div></div>
 
     <section class="overlay" id="menu">
@@ -59,6 +60,7 @@
         <button class="btn primary" id="play" type="button">Play</button>
         <div class="row">
           <button class="btn small" id="how-btn" type="button">How to play</button>
+          <button class="btn small" id="menu-train" type="button">🎯 Training</button>
           <button class="btn small" id="records-btn" type="button">🏆 Records</button>
         </div>
         <div class="row">
@@ -147,7 +149,7 @@
           <li><b>Leave your land</b> and you draw a glowing trail behind you.</li>
           <li><b>Loop back home</b> and the trail, plus every hex inside the loop, becomes yours.</li>
           <li><b>Cut a rival's trail</b> by touching it, and they pop. Their land goes free.</li>
-          <li><b>Guard your own trail.</b> If anyone touches it, or you cross it yourself, you pop.</li>
+          <li><b>Guard your own trail.</b> If anyone touches it, or you cross it yourself, you pop. A red <b style="color:#ff6b81">!</b> marks a rival closing in, and an edge arrow points at one that's off screen.</li>
           <li>Your score is how much of the map glows in your colour. Climb the board!</li>
           <li><b>New-glow shield:</b> for your first few seconds a dashed ring keeps your trail safe and stops bumps. Use it to grab land fast.</li>
           <li><b>Power-ups</b> float on open ground: <b style="color:hsl(48 100% 70%)">Boost</b> (faster for 4 s), <b style="color:hsl(190 100% 70%)">Guard</b> (your trail can't be cut for 6 s) and <b style="color:hsl(300 100% 75%)">Burst</b> (claims the hexes around you).</li>
@@ -162,7 +164,10 @@
           <div><b>Touch</b> Drag anywhere on the screen like a joystick</div>
         </div>
         <p class="hint">Turn wide: crossing your own trail pops you too. Small loops are safe. Big loops grab more, but your trail is out there longer.</p>
-        <button class="btn primary" id="how-close" type="button">Got it</button>
+        <div class="row">
+          <button class="btn" id="train-btn" type="button">🎯 Try training</button>
+          <button class="btn primary" id="how-close" type="button">Got it</button>
+        </div>
         </div>
       </div>
     </section>
@@ -176,6 +181,16 @@
           <button class="btn small" id="sfx-btn2" type="button">🔊 Sound</button>
         </div>
         <button class="btn" id="quit" type="button">Leave arena</button>
+      </div>
+    </section>
+
+    <section class="overlay soft" id="trained" hidden>
+      <div class="panel">
+        <p class="cause">Training complete</p>
+        <h2>You're ready! 🎯</h2>
+        <p class="hint">In a real arena your trail has no shield after the first few seconds. Rivals will try to cut it, so keep loops quick and watch for the red <b style="color:#ff6b81">!</b> markers and edge arrows.</p>
+        <button class="btn primary" id="trained-play" type="button">Play for real</button>
+        <button class="btn" id="trained-menu" type="button">Menu</button>
       </div>
     </section>
 

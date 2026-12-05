@@ -1,6 +1,6 @@
 # Hex Territory.io
 
-**Status: v1.4 (December 2026).** Playable on desktop and phones, installable, plays offline.
+**Status: v1.5 (December 2026).** Playable on desktop and phones, installable, plays offline.
 
 Hex Territory.io is a territory game on a glowing hex field. You're an orb of light. Leave your land and you draw a trail behind you. Loop back home and the trail, plus every hex inside the loop, lights up in your colour. Touch a rival's trail and they pop. But if anyone touches yours, or you cross it yourself, you pop instead. Your score is the share of the map that glows in your colour.
 
@@ -13,6 +13,7 @@ Hex Territory.io is a territory game on a glowing hex field. You're an orb of li
 - **Keyboard:** arrow keys or W A S D to steer. P or Esc pauses. Enter plays again.
 - **Mouse:** point where you want to go.
 - **Touch:** drag anywhere on the screen like a joystick.
+- **Training** (🎯 on the menu, also offered from How to play): a guided first game on a small map in five steps: leave your land, close a loop, grow to 6%, grab a power-up, and cut a slow practice bot's trail. Your trail can't be cut while you learn. A gold arrow points the way.
 - Close a loop to claim everything inside it. Small loops are safe. Big loops grab more, but your trail is out there longer.
 - When you spawn, a dashed ring shields your trail (and stops bumps) for a few seconds (15 in Chill, 10 in Classic, 6 in Frenzy). Use it to grab land fast.
 - Cut a rival's trail to pop them. Their land goes free. If you swallow all of someone's land with a loop, they pop too.
@@ -42,7 +43,7 @@ Hex Territory.io is a territory game on a glowing hex field. You're an orb of li
   - **Burst:** claims the hexes around you on the spot.
   - Bots grab them too.
 - **Bot difficulty** (Easy, Normal or Hard) is set apart from arena size. It scales bot speed, reaction time, how hard they hunt you, how long your spawn shield lasts and how careful they are. Easy and Hard keep their own best scores.
-- A red pulse at the screen edge warns you when a rival is close to your trail.
+- When a rival closes in on your trail, a red ring and **!** mark it. If it's off screen, a red arrow on the screen edge points at it. When it's very close, the screen edge pulses red.
 - Each arena and mode saves your best share of the map on your device. **Records** keeps your best games (name, arena, mode, map, difficulty and date), with All, Endless, Blitz and Teams tabs.
 
 ## The bots
@@ -107,6 +108,7 @@ Vite and TypeScript, drawn on a 2D canvas, with no runtime dependencies.
 - A final Haiku play-test of v1.2 (Teams, Records, Atoll, Comb) found that crossing a teammate's trail took the trail over. Teammate trails now stay with their owner. Team names on the phone board no longer get cut off, and Teams records are labelled as your own share.
 - A final Haiku play-test of v1.3 (power-ups, difficulty, Star, Swirl, records tabs) found two problems, both fixed. A rival crossing a Guard-protected trail used to take that cell over. And a stale game-over timer could, in principle, fire into the next game.
 - v1.4 daily challenges were checked in headless Chromium: the menu and setup fit at 1280×800, 375×667, 360×640 and 812×375; finishing a mission mid-game shows a toast, the game-over screen lists it, and it's saved.
+- v1.5 Training was run start to finish by an autopilot in headless Chromium on desktop and a 375×667 phone. Threat markers were captured in a Hard Frenzy game.
 - Not tested: real phones, and how the music sounds on phone speakers.
 
 ## Known limitations

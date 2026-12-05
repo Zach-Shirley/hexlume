@@ -13,6 +13,8 @@ export class Renderer {
   shake = 0;
   waves: { x: number; y: number; r: number; hue: number; t: number }[] = [];
   danger = 0; // 0..1, red edge pulse when a rival is near your trail
+  threats: number[] = []; // rivals closing on your trail: marked on screen, or by an edge arrow when off screen
+  pointAt: number | null = null; // a player to point a gold guide arrow at (training)
   mini: HTMLCanvasElement; miniCtx: CanvasRenderingContext2D; miniAt = -1;
   hex: Path2D;
   prev = new Map<number, [number, number]>();
@@ -258,12 +260,38 @@ export class Renderer {
     const vg = ctx.createRadialGradient(this.w / 2, this.h / 2, Math.min(this.w, this.h) * 0.35, this.w / 2, this.h / 2, Math.max(this.w, this.h) * 0.75);
     vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.6)');
     ctx.fillStyle = vg; ctx.fillRect(0, 0, this.w, this.h);
+    for (const id of this.threats) this.marker(pos.get(id), now, 355, true, sx, sy);
+    if (this.pointAt !== null && game.players[this.pointAt]?.alive) this.marker(pos.get(this.pointAt), now, 48, false, sx, sy);
     if (this.danger > 0.01) {
       const a = this.danger * (0.35 + 0.25 * Math.sin(now * 14));
       const dg = ctx.createRadialGradient(this.w / 2, this.h / 2, Math.min(this.w, this.h) * 0.3, this.w / 2, this.h / 2, Math.max(this.w, this.h) * 0.72);
       dg.addColorStop(0, 'rgba(255,30,60,0)'); dg.addColorStop(1, `rgba(255,30,60,${a})`);
       ctx.fillStyle = dg; ctx.fillRect(0, 0, this.w, this.h);
     }
+  }
+
+  /** On screen: a pulsing ring round the player's head. Off screen: an arrow on the screen edge pointing at them. */
+  private marker(at: [number, number] | undefined, now: number, hue: number, alarm: boolean, sx: number, sy: number) {
+    if (!at) return;
+    const { ctx } = this, s = this.scale * this.zoom;
+    const [px, py] = this.toScreen(at[0], at[1]);
+    const pad = 34, cx = this.w / 2, cy = this.h / 2;
+    const col = (a: number) => `hsla(${hue} 100% ${alarm ? 62 : 66}% / ${a})`;
+    const pulse = 0.5 + 0.5 * Math.sin(now * (alarm ? 12 : 5));
+    if (px > pad && px < this.w - pad && py > pad && py < this.h - pad) {
+      ctx.strokeStyle = col(0.6 + 0.4 * pulse); ctx.lineWidth = alarm ? 4 : 3;
+      ctx.beginPath(); ctx.arc(px + sx, py + sy, s * (1.05 + 0.2 * pulse), 0, Math.PI * 2); ctx.stroke();
+      if (alarm) { ctx.fillStyle = col(0.95); ctx.font = `900 ${Math.round(s * 1.05)}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('!', px + sx + s * 1.25, py + sy - s * 1.0); }
+      return;
+    }
+    const dx = px - cx, dy = py - cy, a = Math.atan2(dy, dx);
+    const k = Math.min((cx - pad) / Math.max(1e-6, Math.abs(dx)), (cy - pad) / Math.max(1e-6, Math.abs(dy)));
+    const ex = cx + dx * k, ey = cy + dy * k, r = 13 + 3 * pulse;
+    ctx.save(); ctx.translate(ex, ey); ctx.rotate(a);
+    ctx.shadowColor = col(0.9); ctx.shadowBlur = 14;
+    ctx.fillStyle = col(0.9);
+    ctx.beginPath(); ctx.moveTo(r, 0); ctx.lineTo(-r * 0.7, r * 0.75); ctx.lineTo(-r * 0.35, 0); ctx.lineTo(-r * 0.7, -r * 0.75); ctx.closePath(); ctx.fill();
+    ctx.restore();
   }
 
   bornSeen = new Map<number, number>();
