@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { Game } from '../src/game';
 import { index, cellAt, makeGrid, disk, qr } from '../src/hex';
-import type { Personality } from '../src/bot';
+import { botThink, type Personality } from '../src/bot';
 import { dailySet, done as chalDone, progressText, type RunStats } from '../src/challenges';
 
 const solo = () => new Game({ radius: 12, seed: 1, player: { name: 'You', hue: 0 }, bots: [], respawn: false });
@@ -248,5 +248,25 @@ describe('revive', () => {
       for (let t = 0; t < 90 && p.alive; t++) g.step(1 / 60);
       expect(p.alive).toBe(true);
     }
+  });
+});
+
+describe('edge of the map', () => {
+  it('holding into a wall never bounces you into your own trail', () => {
+    for (let i = 0; i < 24; i++) {
+      const g = solo(); const p = g.you!;
+      for (let t = 0; t < 420 && p.alive; t++) { p.target = (i / 24) * Math.PI * 2; g.step(1 / 60); }
+      expect(p.alive).toBe(true);
+    }
+  });
+});
+
+describe('bots', () => {
+  it('can hunt a trail that runs over a shielded line without crashing', () => {
+    const g = new Game({ radius: 12, seed: 3, player: { name: 'You', hue: 0 }, bots: [{ name: 'A', hue: 9, personality: 'hunter' as Personality }, { name: 'B', hue: 90, personality: 'reckless' as Personality }], respawn: false });
+    const [, a, b] = g.players;
+    // B's loop counts cells it crossed on a shielded line that has since vanished: no owner on the map.
+    b.trail = g.g.cells.filter(c => g.trailOf[c] < 0 && Math.hypot(g.g.cx[c] - a.x, g.g.cy[c] - a.y) < 5);
+    expect(() => { for (let t = 0; t < 30; t++) { a.brain!.wait = 0; botThink(g, a, 1 / 60); } }).not.toThrow();
   });
 });

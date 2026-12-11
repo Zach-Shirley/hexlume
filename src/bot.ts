@@ -77,6 +77,7 @@ function findPrey(game: Game, p: Player, range: number): number {
     if (o === p || !o.alive || o.trail.length < 3 || game.ally(o, p)) continue;
     if (!o.isBot && (game.time - o.bornAt < (game.opts.youGrace ?? 8) || game.rng() > (game.opts.huntYou ?? 1))) continue;
     for (const c of o.trail) {
+      if (game.trailOf[c] !== o.id) continue; // counted in their loop, but someone else's line
       const d = Math.hypot(g.cx[c] - p.x, g.cy[c] - p.y);
       if (d < bd) { bd = d; best = c; }
     }

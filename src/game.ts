@@ -6,6 +6,7 @@ export const SPEED = 6.4; // world units per second (a hex is ~1.73 wide)
 export const TURN = 3.6; // radians per second (bots)
 export const TURN_YOU = 7; // the human turns much tighter, so a quick U-turn home is possible
 export const SAFE_TAIL = 4; // brushing your newest trail cells never counts as hitting yourself
+export const SAFE_TAIL_YOU = 8; // the human gets a little more, so a snap U-turn never pops you
 
 export type Cause = 'cut' | 'self' | 'crash' | 'swallowed';
 
@@ -107,6 +108,8 @@ export class Game {
   ally(a: Player, b: Player) { return a !== b && a.team >= 0 && a.team === b.team; }
 
   shielded(p: Player) { return (!p.isBot && this.time - p.bornAt < (this.opts.shield ?? 0)) || this.time < p.shieldUntil; }
+  /** Seconds of shield left, from spawning or a Guard. */
+  shieldLeft(p: Player) { return Math.max(0, p.shieldUntil - this.time, p.isBot ? 0 : p.bornAt + (this.opts.shield ?? 0) - this.time); }
   boosted(p: Player) { return this.time < p.boostUntil; }
 
   get total() { return this.g.cells.length; }
@@ -224,12 +227,13 @@ export class Game {
     const dist = SPEED * p.speedMul * (this.boosted(p) ? 1.45 : 1) * dt;
     let nx = p.x + Math.cos(p.heading) * dist, ny = p.y + Math.sin(p.heading) * dist;
     if (cellAt(g, nx, ny) < 0) {
-      // Slide along the edge of the world: pick the nearest heading that stays inside.
+      // Slide along the edge of the world, never more than 90 degrees off course: a slide that turned back
+      // could bounce the player into their own trail. Pushing straight into the edge just stops.
       let ok = false;
-      for (let k = 1; k <= 12 && !ok; k++) for (const s of [1, -1]) {
+      for (let k = 1; k <= 6 && !ok; k++) for (const s of [1, -1]) {
         const h = p.heading + s * k * 0.26;
         const tx = p.x + Math.cos(h) * dist, ty = p.y + Math.sin(h) * dist;
-        if (cellAt(g, tx, ty) >= 0) { p.heading = h; nx = tx; ny = ty; ok = true; break; }
+        if (cellAt(g, tx, ty) >= 0) { if (p.isBot) p.heading = h; nx = tx; ny = ty; ok = true; break; }
       }
       if (!ok) { nx = p.x; ny = p.y; }
     }
@@ -249,7 +253,7 @@ export class Game {
     if (t >= 0) {
       if (t === p.id) {
         const pos = p.trail.lastIndexOf(c);
-        if (pos < p.trail.length - SAFE_TAIL) { this.kill(p, p, 'self'); return; }
+        if (pos < p.trail.length - (p.isBot ? SAFE_TAIL : SAFE_TAIL_YOU)) { this.kill(p, p, 'self'); return; }
       } else if (!this.shielded(this.players[t]) && !this.ally(this.players[t], p)) {
         this.kill(this.players[t], p, 'cut');
       }

@@ -92,7 +92,7 @@ let kind: Kind = save.kind, blitzEnd = 0, respawnAt = -1, deaths = 0, slowmo = 0
 let killTimes: number[] = [];
 let lastTick = 0, lastDangerSfx = -9;
 // One revive per Endless run: the game freezes on the pop and offers it.
-let reviveUsed = false, reviveAt = -1, reviveOffer = false, reviveCells: number[] = [], reviveCause = '', reviveDeadline = 0;
+let reviveUsed = false, reviveAt = -1, reviveOffer = false, reviveCells: number[] = [], reviveCause = '', reviveLeft = 0;
 let runLoop = 0, runPickups = 0, lifeStart = 0, runSurvive = 0, runDone: Chal[] = [];
 
 // ---------- training: a guided first game ----------
@@ -354,11 +354,12 @@ function start() {
   blitzEnd = game.time + BLITZ_SECS; respawnAt = -1; deaths = 0; killTimes = []; slowmo = 0;
   reviveUsed = false; reviveAt = -1; reviveOffer = false; $('respawn').classList.remove('offer');
   $('timer').hidden = !timed(); $('respawn').hidden = true;
+  $('feed').innerHTML = '';
   if (kind === 'teams') feed(`You're on <b style="color:hsl(${save.hue} 100% 72%)">Team ${hueName(save.hue)}</b>. Teammates can't cut you.`);
   keyHeading = null; game.you!.target = null;
-  $('hud').hidden = false; $('feed').innerHTML = '';
+  $('hud').hidden = false;
   show(null);
-  feed(`🛡️ Shield on for ${MODES[mode].shield}s. Grab land fast!`);
+  feed(`🛡️ Shield on for ${game.opts.shield}s. Grab land fast!`);
 }
 
 function toMenu() {
@@ -374,8 +375,8 @@ function toMenu() {
 }
 
 function offerRevive() {
-  reviveAt = -1; reviveOffer = true; reviveDeadline = performance.now() + 10000;
-  keys.clear(); keyHeading = null;
+  reviveAt = -1; reviveOffer = true; reviveLeft = 10;
+  keys.clear(); keyHeading = null; touchId = null; stick.hidden = true;
   const r = $('respawn');
   r.innerHTML = `${esc(reviveCause)}<span class="rv-row"><button class="btn primary" id="rv-yes" type="button">❤️ Revive</button><button class="btn" id="rv-no" type="button">End run</button></span><em>1 revive per run · you keep the land nobody took</em><small>Run ends in 10…</small>`;
   r.classList.add('offer'); r.hidden = false;
@@ -389,7 +390,7 @@ function doRevive() {
   game.revive(game.you, reviveCells);
   lifeStart = game.time; keyHeading = null; last = performance.now(); acc = 0;
   audio.sfxPower('guard'); toast('❤️ Revived!', game.you.hue);
-  feed('❤️ Revived with a 3s shield. That was your one revive.');
+  feed(`❤️ Revived with a ${Math.ceil(game.shieldLeft(game.you))}s shield. That was your one revive.`);
 }
 function endRun() {
   if (!reviveOffer) return;
@@ -585,7 +586,7 @@ function checkChallenges() {
 
 function gameOver(cause: string) {
   if (state !== 'play' && state !== 'paused') return;
-  state = 'over';
+  state = 'over'; touchId = null; stick.hidden = true;
   const you = game.you!;
   const blitz = timed(), teams = kind === 'teams';
   const mineNow = you.alive ? game.pct(you) : 0;
@@ -636,6 +637,7 @@ function frame(now: number) {
   requestAnimationFrame(frame);
   let dt = (now - last) / 1000; last = now;
   if (dt > 0.25) dt = 0.25;
+  const rawDt = dt;
   if (slowmo > 0) { slowmo -= dt; dt *= 0.35; }
   const running = (state === 'play' || state === 'over' || state === 'menu') && !reviveOffer;
   if (running) {
@@ -650,9 +652,10 @@ function frame(now: number) {
     }
   }
   if (reviveOffer) {
-    const s = Math.ceil((reviveDeadline - now) / 1000);
+    reviveLeft -= rawDt; // frames stop while the tab is hidden, so the countdown waits too
+    const s = Math.ceil(reviveLeft);
     const sm = $('respawn').querySelector('small'); if (sm) sm.textContent = `Run ends in ${Math.max(1, s)}…`;
-    if (now >= reviveDeadline) endRun();
+    if (reviveLeft <= 0) endRun();
   }
   const you = game.you;
   if (you && you.alive) runBest = Math.max(runBest, game.pct(you));
@@ -666,7 +669,7 @@ function frame(now: number) {
     if (respawnAt > 0) {
       const s = Math.ceil(respawnAt - game.time);
       const sm = $('respawn').querySelector('small'); if (sm) sm.textContent = `Back in ${Math.max(1, s)}…`;
-      if (game.time >= respawnAt) { respawnAt = -1; game.spawn(you, true); lifeStart = game.time; $('respawn').hidden = true; keyHeading = null; if (training) { if (training.step === 3) placeBoost(); } else feed(`🛡️ Shield on for ${MODES[mode].shield}s`); }
+      if (game.time >= respawnAt) { respawnAt = -1; game.spawn(you, true); lifeStart = game.time; $('respawn').hidden = true; keyHeading = null; if (training) { if (training.step === 3) placeBoost(); } else feed(`🛡️ Shield on for ${game.opts.shield}s`); }
     }
     stepTraining();
     if (timed() && left <= 0) gameOver(you.alive ? 'Time!' : 'Time! You were popped at the buzzer.');
@@ -693,7 +696,7 @@ function frame(now: number) {
   renderer.danger += (danger - renderer.danger) * Math.min(1, dt * 6);
   if (you && state !== 'menu') {
     const pw = $('power');
-    const b = you.alive ? you.boostUntil - game.time : 0, sh = you.alive ? you.shieldUntil - game.time : 0;
+    const b = you.alive ? you.boostUntil - game.time : 0, sh = you.alive && !training ? game.shieldLeft(you) : 0;
     const parts: string[] = [];
     if (b > 0) parts.push(`<span style="color:hsl(48 100% 70%)">⚡ ${Math.ceil(b)}s</span>`);
     if (sh > 0) parts.push(`<span style="color:hsl(190 100% 72%)">🛡️ ${Math.ceil(sh)}s</span>`);
