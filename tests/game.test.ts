@@ -308,3 +308,13 @@ describe('bots joining mid-game', () => {
     }
   });
 });
+
+describe('winning', () => {
+  it('only when every hex is yours', () => {
+    const g = solo();
+    expect(g.conquered()).toBe(false);
+    for (const c of g.g.cells.slice(1)) g.setOwner(c, g.you!.id);
+    g.setOwner(g.g.cells[0], -1); expect(g.conquered()).toBe(false);
+    g.setOwner(g.g.cells[0], g.you!.id); expect(g.conquered()).toBe(true);
+  });
+});

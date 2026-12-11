@@ -93,6 +93,7 @@ let killTimes: number[] = [];
 let lastTick = 0, lastDangerSfx = -9;
 // One revive per Endless run: the game freezes on the pop and offers it.
 let reviveUsed = false, reviveAt = -1, reviveOffer = false, reviveCells: number[] = [], reviveCause = '', reviveLeft = 0;
+let won = false; // owns the whole map: the game stops and celebrates
 let runLoop = 0, runPickups = 0, lifeStart = 0, runSurvive = 0, runDone: Chal[] = [];
 
 // ---------- training: a guided first game ----------
@@ -352,7 +353,7 @@ function start() {
   topToastShown = false; milestones = new Set();
   runLoop = 0; runPickups = 0; lifeStart = game.time; runSurvive = 0; runDone = []; ensureDay();
   blitzEnd = game.time + BLITZ_SECS; respawnAt = -1; deaths = 0; killTimes = []; slowmo = 0;
-  reviveUsed = false; reviveAt = -1; reviveOffer = false; $('respawn').classList.remove('offer');
+  won = false; reviveUsed = false; reviveAt = -1; reviveOffer = false; $('respawn').classList.remove('offer');
   $('timer').hidden = !timed(); $('respawn').hidden = true;
   $('feed').innerHTML = '';
   if (kind === 'teams') feed(`You're on <b style="color:hsl(${save.hue} 100% 72%)">Team ${hueName(save.hue)}</b>. Teammates can't cut you.`);
@@ -369,7 +370,7 @@ function toMenu() {
   game = newGame(mode, false);
   setRenderer(game);
   state = 'menu'; spectate = game.players[0];
-  reviveAt = -1; reviveOffer = false; $('respawn').classList.remove('offer');
+  won = false; reviveAt = -1; reviveOffer = false; $('respawn').classList.remove('offer');
   $('hud').hidden = true; $('stick').hidden = true; $('respawn').hidden = true; $('power').hidden = true;
   paintMenu(); show('menu');
 }
@@ -391,6 +392,14 @@ function doRevive() {
   lifeStart = game.time; keyHeading = null; last = performance.now(); acc = 0;
   audio.sfxPower('guard'); toast('❤️ Revived!', game.you.hue);
   feed(`❤️ Revived with a ${Math.ceil(game.shieldLeft(game.you))}s shield. That was your one revive.`);
+}
+/** Every hex is yours: freeze the arena, zoom out over the lit map, then show the results. */
+function winMap() {
+  won = true; renderer.miniAt = -1; runOver = true; deathAt = game.time; runBest = game.pct(game.you!);
+  runSurvive = Math.max(runSurvive, game.time - lifeStart);
+  audio.sfxMilestone(3); toast('👑 100%! The whole map is yours!', game.you!.hue);
+  const run = runId;
+  setTimeout(() => { if (run === runId) gameOver('👑 You own every hex!'); }, 2600);
 }
 function endRun() {
   if (!reviveOffer) return;
@@ -616,13 +625,13 @@ function gameOver(cause: string) {
   const unlocked = SKINS.filter((_, i) => !before[i] && skinOpen(i)).map(s => s.name);
   $('cause').textContent = cause;
   const ord = (n: number) => n + (['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] ?? 'th');
-  $('over-title').textContent = teams ? (place === 1 ? '🏆 Your team won!' : `Your team: ${ord(place)}`) : blitz ? (place === 1 ? '🏆 1st place!' : `${ord(place)} place`) : final >= 50 ? 'Legendary run!' : final >= 20 ? 'Great run!' : 'Popped!';
+  $('over-title').textContent = won ? '🏆 Total victory!' : teams ? (place === 1 ? '🏆 Your team won!' : `Your team: ${ord(place)}`) : blitz ? (place === 1 ? '🏆 1st place!' : `${ord(place)} place`) : final >= 50 ? 'Legendary run!' : final >= 20 ? 'Great run!' : 'Popped!';
   $('o-pct').textContent = fmtPct(final) + '%';
   ($('o-pct').nextElementSibling as HTMLElement).textContent = teams ? 'Team share' : blitz ? 'Final share' : 'Best share';
   if (teams) $('cause').textContent = `${cause} You held ${fmtPct(mineNow)}% yourself.`;
   $('o-kills').textContent = String(you.kills);
   $('o-time').textContent = blitz ? String(deaths) : fmtTime(deathAt - runStart);
-  ($('o-time').nextElementSibling as HTMLElement).textContent = blitz ? 'Pops' : 'Survived';
+  ($('o-time').nextElementSibling as HTMLElement).textContent = blitz ? 'Pops' : won ? 'Time' : 'Survived';
   $('o-best').textContent = (fresh.length ? `✓ ${fresh.length === 1 ? 'Challenge' : `${fresh.length} challenges`} done: ${fresh.map(c => c.text).join(', ')}. ` : '') + (unlocked.length ? `✨ New orb style: ${unlocked.join(', ')}! ` : '') +
     (recRank === 1 && save.records.length > 1 ? '🏆 Your best game ever! ' : recRank && recRank <= 3 && save.records.length > 3 ? `#${recRank} in your records! ` : '') +
     (record && prev > 0 ? `New best in ${label}!` : record ? `First score in ${label}. Beat it!` : `Best in ${label}: ${fmtPct(prev)}%`);
@@ -642,12 +651,14 @@ function frame(now: number) {
   const running = (state === 'play' || state === 'over' || state === 'menu') && !reviveOffer;
   if (running) {
     acc += dt;
+    if (won) acc = 0;
     while (acc >= DT) {
       renderer.savePrev();
       if (state === 'play' && keyHeading !== null && game.you && keys.size) game.you.target = keyHeading;
       game.step(DT); acc -= DT;
       if (state !== 'play' && state !== 'over' && state !== 'menu') break;
       handleEvents();
+      if (state === 'play' && !training && game.conquered()) { winMap(); break; }
       if (reviveAt > 0 && game.time >= reviveAt) { offerRevive(); break; }
     }
   }
@@ -659,7 +670,11 @@ function frame(now: number) {
   }
   const you = game.you;
   if (you && you.alive) runBest = Math.max(runBest, game.pct(you));
-  if (you && state === 'play' && (timed() || training)) {
+  if (won && state === 'play' && you && Math.random() < dt * 9) {
+    const a = Math.random() * Math.PI * 2, d = Math.random() * 14;
+    renderer.burst(you.x + Math.cos(a) * d, you.y + Math.sin(a) * d, (you.hue + Math.random() * 90 - 45 + 360) % 360, 40, 6, 78);
+  }
+  if (you && state === 'play' && !won && (timed() || training)) {
     const left = Math.max(0, blitzEnd - game.time);
     if (timed()) {
       const t = $('timer'); t.textContent = fmtTime(Math.ceil(left)); t.classList.toggle('low', left <= 20);
@@ -714,7 +729,7 @@ function frame(now: number) {
     if (!spectate || !spectate.alive || demoSwitch < 0) { const r = game.ranking(); spectate = r[Math.floor(Math.random() * Math.min(4, r.length))] || null; demoSwitch = 12; }
     focus = spectate; renderer.zoom += (0.8 - renderer.zoom) * Math.min(1, dt);
   } else if (you && you.alive) {
-    focus = you; renderer.zoom += (1 - renderer.zoom) * Math.min(1, dt * 2);
+    focus = you; renderer.zoom += ((won ? 0.55 : 1) - renderer.zoom) * Math.min(1, dt * 2);
   } else {
     renderer.zoom += (0.7 - renderer.zoom) * Math.min(1, dt * 0.8);
   }

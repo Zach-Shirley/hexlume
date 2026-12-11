@@ -1,6 +1,6 @@
 # Hex Territory.io
 
-**Status: v1.9 (December 2026).** Playable on desktop and phones, installable, plays offline.
+**Status: v1.10 (December 2026).** Playable on desktop and phones, installable, plays offline.
 
 Hex Territory.io is a territory game on a glowing hex field. You're an orb of light. Leave your land and you draw a trail behind you. Loop back home and the trail, plus every hex inside the loop, lights up in your colour. Touch a rival's trail and they pop. But if anyone touches yours, or you cross it yourself, you pop instead. Your score is the share of the map that glows in your colour.
 
@@ -22,7 +22,7 @@ Hex Territory.io is a territory game on a glowing hex field. You're an orb of li
   - **Classic:** 11 bots.
   - **Frenzy:** 15 quick bots on a bigger map.
 - **Modes:**
-  - **Endless:** one life, go as big as you can. When you pop, the game freezes and offers **one revive per run**: you come back on whatever of your land nobody has taken yet, with a short shield.
+  - **Endless:** one life, go as big as you can. When you pop, the game freezes and offers **one revive per run**: you come back on whatever of your land nobody has taken yet, with a short shield. Own all 100% of the map, in any mode, and you win on the spot.
   - **Blitz:** a 3-minute round where you respawn after popping. The most land at the buzzer wins.
   - **Teams:** 3 minutes, three colour teams, you plus bots against bots. Teammates can't cut, bump or rob each other, and the team with the most land wins.
 - **Maps:**
@@ -87,7 +87,7 @@ Vite and TypeScript, drawn on a 2D canvas, with no runtime dependencies.
 
 ## Verification
 
-- `npm test` (33 tests):
+- `npm test` (34 tests):
   - hex grid round-trips;
   - a loop captures its trail and the inside;
   - trails aren't land until the loop closes;

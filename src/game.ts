@@ -408,6 +408,15 @@ export class Game {
   }
 
   /** Share of the map held by a team. */
+  /** Does the human (with their team) own every hex on the map? */
+  conquered(): boolean {
+    const y = this.you;
+    if (!y || !y.alive) return false;
+    let n = 0;
+    for (const p of this.players) if (p === y || this.ally(p, y)) n += p.land;
+    return n >= this.total;
+  }
+
   teamPct(team: number) { let n = 0; for (const p of this.players) if (p.team === team) n += p.land; return (n / this.total) * 100; }
 
   /** Living players sorted by land. */
