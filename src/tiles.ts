@@ -6,7 +6,7 @@ const SIZE = 512; // tile size in canvas pixels
 const KEEP = 90; // most tiles held in memory (about 1 MB each)
 const PAD = 2; // how far (world units) a cell's glow reaches past its centre
 
-interface Tile { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; dirty: boolean; used: number }
+interface Tile { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; dirty: boolean; used: number; done?: boolean }
 
 // Corner k of a unit hex; the side facing neighbour direction k runs between two of them.
 const COS: number[] = [], SIN: number[] = [];
@@ -40,6 +40,7 @@ export class LandTiles {
       for (let i = x0; i <= x1; i++) for (let j = y0; j <= y1; j++) { const t = this.tiles.get(i + ',' + j); if (t) t.dirty = true; }
     }
     this.tick++;
+    let budget = 2; // repaints allowed this frame, so a burst of captures never causes a hitch
     const reachX = g.R * Math.sqrt(3) + PAD, reachY = g.R * 1.5 + PAD;
     const i0 = Math.max(Math.floor(-ox / s / T), Math.floor(-reachX / T)), i1 = Math.min(Math.floor((W - ox) / s / T), Math.floor(reachX / T));
     const j0 = Math.max(Math.floor(-oy / s / T), Math.floor(-reachY / T)), j1 = Math.min(Math.floor((H - oy) / s / T), Math.floor(reachY / T));
@@ -54,11 +55,11 @@ export class LandTiles {
           if (old) { canvas = this.tiles.get(old)!.canvas; this.tiles.delete(old); }
         }
         if (!canvas) { canvas = document.createElement('canvas'); canvas.width = canvas.height = SIZE; }
-        t = { canvas, ctx: canvas.getContext('2d')!, dirty: true, used: 0 };
+        t = { canvas, ctx: canvas.getContext('2d', { willReadFrequently: true })!, dirty: true, used: 0 };
         this.tiles.set(key, t);
       }
       t.used = this.tick;
-      if (t.dirty) this.paint(t, i, j, T);
+      if (t.dirty && (!t.done || budget-- > 0)) { this.paint(t, i, j, T); t.done = true; }
       // Whole-pixel edges, shared with the next tile, so no seams show.
       const x = Math.round(ox + i * T * s), y = Math.round(oy + j * T * s);
       ctx.drawImage(t.canvas, x, y, Math.round(ox + (i + 1) * T * s) - x, Math.round(oy + (j + 1) * T * s) - y);
@@ -88,7 +89,7 @@ export class LandTiles {
       }
     };
     const stroke = (style: string, w: number) => { ctx.strokeStyle = style; ctx.lineWidth = w; ctx.stroke(); };
-    const fill = (style: string, list: number[], r: number) => { ctx.fillStyle = style; ctx.beginPath(); for (const c of list) this.hex(ctx, c, r); ctx.fill(); };
+    const fill = (style: string, list: number[], r: number) => { ctx.fillStyle = style; for (const c of list) { ctx.beginPath(); this.hex(ctx, c, r); ctx.fill(); } };
     // World edge glow: every side of a cell that faces the void (outer rim or a pit)
     sides(cells, 1.08, n => n < 0);
     stroke('rgba(255,60,90,0.13)', 1.2); stroke('rgba(255,90,120,0.6)', 0.14);

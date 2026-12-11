@@ -16,7 +16,7 @@ export class Renderer {
   danger = 0; // 0..1, red edge pulse when a rival is near your trail
   threats: number[] = []; // rivals closing on your trail: marked on screen, or by an edge arrow when off screen
   pointAt: number | null = null; // a player to point a gold guide arrow at (training)
-  mini: HTMLCanvasElement; miniCtx: CanvasRenderingContext2D; miniAt = -1;
+  mini: HTMLCanvasElement; miniCtx: CanvasRenderingContext2D; miniAt = -1; miniImg: ImageData; miniDrawn = -1;
   land: LandTiles;
   back = document.createElement('canvas'); vignette = document.createElement('canvas'); // full-screen gradients, painted once per resize
   flashAt = -99; // when land was last captured
@@ -27,7 +27,8 @@ export class Renderer {
     this.flash = new Float32Array(game.g.size).fill(-99);
     this.mini = document.createElement('canvas');
     this.mini.width = this.mini.height = 160;
-    this.miniCtx = this.mini.getContext('2d')!;
+    this.miniCtx = this.mini.getContext('2d', { willReadFrequently: true })!;
+    this.miniImg = this.miniCtx.createImageData(160, 160);
     this.land = new LandTiles(game);
     this.resize();
   }
@@ -274,20 +275,26 @@ export class Renderer {
 
   drawMini(now: number, target: HTMLCanvasElement, focus: Player | null) {
     const g = this.game.g, game = this.game;
-    if (now - this.miniAt > 0.25) {
+    // The dot moves 12 times a second and the land refreshes twice a second: plenty for a thumbnail.
+    const real = performance.now();
+    if (real - this.miniDrawn < 80) return;
+    this.miniDrawn = real;
+    if (Math.abs(now - this.miniAt) > 0.5) {
       this.miniAt = now;
-      const m = this.miniCtx, W = this.mini.width;
-      m.clearRect(0, 0, W, W);
+      // Written straight into pixels: thousands of little rectangles would be slow.
+      const W = this.mini.width, img = this.miniImg, d = img.data;
+      d.fill(0);
       const k = W / ((g.R + 1) * SQRT3 * 2);
-      m.fillStyle = 'rgba(170,150,220,0.14)';
-      for (const c of g.cells) m.fillRect(W / 2 + g.cx[c] * k - 1.3, W / 2 + g.cy[c] * k - 1.3, 2.6, 2.6);
+      const solid = game.players.map(p => hslRgb(p.hue, 80, p === game.you ? 62 : 45)), line = game.players.map(p => hslRgb(p.hue, 100, 75));
       for (const c of g.cells) {
         const o = game.owner[c], t = game.trailOf[c];
-        if (o < 0 && t < 0) continue;
-        const p = game.players[o >= 0 ? o : t];
-        m.fillStyle = o >= 0 ? `hsl(${p.hue} 80% ${p === game.you ? 62 : 45}%)` : `hsla(${p.hue} 100% 75% / 0.8)`;
-        m.fillRect(W / 2 + g.cx[c] * k - 1.3, W / 2 + g.cy[c] * k - 1.3, 2.6, 2.6);
+        const col = o >= 0 ? solid[o] : t >= 0 ? line[t] : EMPTY, a = o >= 0 ? 255 : t >= 0 ? 210 : 36;
+        const x0 = Math.round(W / 2 + g.cx[c] * k - 1.3), y0 = Math.round(W / 2 + g.cy[c] * k - 1.3);
+        for (let y = Math.max(0, y0); y < Math.min(W, y0 + 3); y++) for (let x = Math.max(0, x0); x < Math.min(W, x0 + 3); x++) {
+          const q = (y * W + x) * 4; d[q] = col[0]; d[q + 1] = col[1]; d[q + 2] = col[2]; d[q + 3] = a;
+        }
       }
+      this.miniCtx.putImageData(img, 0, 0);
     }
     const t = target.getContext('2d')!;
     const S = target.width;
@@ -309,10 +316,10 @@ export class Renderer {
   }
 }
 
-/** Angle from a cell centre toward neighbour direction k (matches DIRS in hex.ts). */
-function dirAngle(k: number): number {
-  // DIRS: [1,0] E, [1,-1] NE, [0,-1] NW, [-1,0] W, [-1,1] SW, [0,1] SE
-  return [0, -Math.PI / 3, -2 * Math.PI / 3, Math.PI, 2 * Math.PI / 3, Math.PI / 3][k];
+const EMPTY = [170, 150, 220];
+function hslRgb(h: number, s: number, l: number): number[] {
+  const a = (s / 100) * Math.min(l / 100, 1 - l / 100);
+  return [0, 8, 4].map(n => { const k = (((n + h / 30) % 12) + 12) % 12; return Math.round(255 * (l / 100 - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); });
 }
 
 export const SKINS = [
