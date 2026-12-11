@@ -6,6 +6,7 @@ export const SPEED = 6.4; // world units per second (a hex is ~1.73 wide)
 export const TURN = 3.6; // radians per second (bots)
 export const TURN_YOU = 7; // the human turns much tighter, so a quick U-turn home is possible
 export const SAFE_TAIL = 4; // brushing your newest trail cells never counts as hitting yourself
+export const BOT_GRACE = 4; // seconds after dropping in mid-game before a bot can pop anyone
 export const SAFE_TAIL_YOU = 8; // the human gets a little more, so a snap U-turn never pops you
 
 export type Cause = 'cut' | 'self' | 'crash' | 'swallowed';
@@ -108,6 +109,8 @@ export class Game {
   ally(a: Player, b: Player) { return a !== b && a.team >= 0 && a.team === b.team; }
 
   shielded(p: Player) { return (!p.isBot && this.time - p.bornAt < (this.opts.shield ?? 0)) || this.time < p.shieldUntil; }
+  /** A bot that dropped in mid-game can't pop anyone for its first few seconds. */
+  harmless(p: Player) { return p.isBot && p.bornAt > 0 && this.time - p.bornAt < BOT_GRACE; }
   /** Seconds of shield left, from spawning or a Guard. */
   shieldLeft(p: Player) { return Math.max(0, p.shieldUntil - this.time, p.isBot ? 0 : p.bornAt + (this.opts.shield ?? 0) - this.time); }
   boosted(p: Player) { return this.time < p.boostUntil; }
@@ -129,7 +132,7 @@ export class Game {
   }
 
   /** Find an empty spot and give the player a small hexagon of land. */
-  spawn(p: Player, central = false) {
+  spawn(p: Player, central = false, polite = false): boolean {
     const g = this.g;
     let best = -1, bestScore = -Infinity;
     const tries = central ? 60 : 40;
@@ -137,6 +140,12 @@ export class Game {
       const c = g.cells[Math.floor(this.rng() * g.cells.length)];
       const d = Math.hypot(g.cx[c], g.cy[c]);
       if (d > (g.R - 3) * 1.6) continue;
+      if (polite) { // bots joining mid-game need open ground, away from the human and their trail
+        if (this.owner[c] !== -1 || this.trailOf[c] !== -1) continue;
+        if (disk(g, c, 2).filter(n => this.owner[n] === -1 && this.trailOf[n] === -1).length < 10) continue;
+        const y = this.you;
+        if (y?.alive && (Math.hypot(y.x - g.cx[c], y.y - g.cy[c]) < 9 || y.trail.some(n => Math.hypot(g.cx[n] - g.cx[c], g.cy[n] - g.cy[c]) < 5))) continue;
+      }
       let score = 0;
       const near = disk(g, c, 3);
       score -= (37 - near.length) * 2; // avoid spawning against a wall or pit
@@ -150,9 +159,10 @@ export class Game {
       score += this.rng();
       if (score > bestScore) { bestScore = score; best = c; }
     }
+    if (best < 0 && polite) return false; // no room right now
     if (best < 0) best = g.cells[Math.floor(g.cells.length / 2)];
     for (const n of disk(g, best, 2)) {
-      if (this.trailOf[n] !== -1) continue;
+      if (this.trailOf[n] !== -1 || (polite && this.owner[n] !== -1)) continue;
       this.setOwner(n, p.id);
     }
     p.x = g.cx[best]; p.y = g.cy[best];
@@ -160,6 +170,7 @@ export class Game {
     p.boostUntil = 0; p.shieldUntil = 0;
     p.heading = this.rng() * Math.PI * 2; p.target = null;
     if (p.brain) p.brain.state = 'home';
+    return true;
   }
 
   /** Bring a popped player back on whatever of their old land is still free (or a fresh spawn), with a short shield. */
@@ -189,9 +200,11 @@ export class Game {
 
   step(dt: number) {
     this.time += dt;
+    let alive = 0;
+    for (const p of this.players) if (p.isBot && p.alive) alive++;
     for (const p of this.players) {
       if (!p.alive) {
-        if (p.isBot && this.opts.respawn !== false && this.time >= p.respawnAt) this.respawnBot(p);
+        if (p.isBot && this.opts.respawn !== false && this.time >= p.respawnAt && this.time >= this.nextBot && alive < this.botCap()) { if (this.respawnBot(p)) alive++; }
         continue;
       }
       if (p.brain) botThink(this, p, dt);
@@ -201,7 +214,20 @@ export class Game {
     for (const p of this.players) if (p.alive) p.bestPct = Math.max(p.bestPct, this.pct(p));
   }
 
-  private respawnBot(p: Player) {
+  private nextBot = 0; // when the next bot may drop in
+
+  /** How many bots the map has room for: the arena's full count, shrinking with the share its biggest landowner holds. */
+  botCap(): number {
+    let all = 0, top: Player | null = null;
+    for (const p of this.players) { if (p.isBot) all++; if (p.alive && (!top || p.land > top.land)) top = p; }
+    if (!top || top.team >= 0) return all; // teams stay even
+    const room = 1 - top.land / this.total;
+    return top.isBot ? 1 + Math.max(1, Math.round((all - 1) * room)) : Math.max(1, Math.round(all * room));
+  }
+
+  private respawnBot(p: Player): boolean {
+    this.nextBot = this.time + 1; // one at a time
+    if (!this.spawn(p, false, true)) return false;
     // A fresh bot takes the slot, sometimes with a new name.
     if (this.spareNames.length && this.rng() < 0.6) {
       const s = this.spareNames.shift()!;
@@ -211,7 +237,7 @@ export class Game {
       p.brain = makeBrain(s.personality, this.rng);
     }
     p.kills = 0; p.bestPct = 0;
-    this.spawn(p);
+    return true;
   }
 
   setSpareNames(list: BotSpec[]) { this.spareNames = list.slice(); }
@@ -254,7 +280,7 @@ export class Game {
       if (t === p.id) {
         const pos = p.trail.lastIndexOf(c);
         if (pos < p.trail.length - (p.isBot ? SAFE_TAIL : SAFE_TAIL_YOU)) { this.kill(p, p, 'self'); return; }
-      } else if (!this.shielded(this.players[t]) && !this.ally(this.players[t], p)) {
+      } else if (!this.harmless(p) && !this.shielded(this.players[t]) && !this.ally(this.players[t], p)) {
         this.kill(this.players[t], p, 'cut');
       }
     }
@@ -262,6 +288,7 @@ export class Game {
     for (const o of this.players) {
       if (o === p || !o.alive || o.cell !== c) continue;
       if (this.shielded(o) || this.shielded(p) || this.ally(o, p)) continue; // the spawn shield covers bumps too
+      if (this.harmless(p) || this.harmless(o)) continue; // nor do bumps with a bot that just dropped in
       if (this.owner[c] === p.id) this.kill(o, p, 'crash');
       else if (this.owner[c] === o.id) { this.kill(p, o, 'crash'); return; }
       else if (o.trail.length > p.trail.length) this.kill(o, p, 'crash');
@@ -312,7 +339,7 @@ export class Game {
       this.setOwner(c, id); gained.push(c);
     }
     this.events.push({ type: 'capture', id, cells: gained });
-    for (const o of this.players) if (o.alive && o !== p && o.land <= 0 && !this.ally(o, p)) this.kill(o, p, 'swallowed');
+    for (const o of this.players) if (o.alive && o !== p && o.land <= 0 && !this.ally(o, p) && !this.harmless(p)) this.kill(o, p, 'swallowed');
   }
 
   kill(victim: Player, killer: Player, cause: Cause) {
@@ -375,7 +402,7 @@ export class Game {
       if (p.trail.length && this.owner[p.cell] === p.id) this.capture(p); // a burst at the edge of home closes your loop
       else {
         this.events.push({ type: 'capture', id: p.id, cells: gained });
-        for (const o of this.players) if (o.alive && o !== p && o.land <= 0 && !this.ally(o, p)) this.kill(o, p, 'swallowed');
+        for (const o of this.players) if (o.alive && o !== p && o.land <= 0 && !this.ally(o, p) && !this.harmless(p)) this.kill(o, p, 'swallowed');
       }
     }
   }

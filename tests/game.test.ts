@@ -270,3 +270,41 @@ describe('bots', () => {
     expect(() => { for (let t = 0; t < 30; t++) { a.brain!.wait = 0; botThink(g, a, 1 / 60); } }).not.toThrow();
   });
 });
+
+describe('bots joining mid-game', () => {
+  const pair = () => new Game({ radius: 16, seed: 5, player: { name: 'You', hue: 0 }, bots: [{ name: 'B', hue: 200, personality: 'timid' as Personality }] });
+  for (const fresh of [true, false]) it(fresh ? 'cannot pop you for the first 4 seconds' : 'can pop you after that', () => {
+    const g = pair(); const you = g.you!, b = g.players[1];
+    placeAt(g, 0, 0);
+    for (const [q, r] of [[2, 0], [3, 0], [4, 0]]) walk(g, q, r);
+    expect(you.trail.length).toBeGreaterThan(1);
+    g.time = 100; b.bornAt = fresh ? 97 : 95; b.cell = -1;
+    g.enter(b, you.trail[0]); // runs into your line...
+    expect(you.alive).toBe(fresh);
+    if (fresh) { b.cell = you.cell; g.enter(b, you.cell); expect(you.alive).toBe(true); } // ...and straight into you
+  });
+  it('starts bots off dangerous: the grace is only for ones that join later', () => {
+    const g = pair(); g.step(1 / 60);
+    expect(g.harmless(g.players[1])).toBe(false);
+  });
+  it('fewer bots fit as one player owns more of the map', () => {
+    const g = new Game({ radius: 20, seed: 2, player: { name: 'You', hue: 0 }, bots: Array.from({ length: 8 }, (_, i) => ({ name: 'B' + i, hue: i * 40, personality: 'timid' as Personality })) });
+    expect(g.botCap()).toBe(8);
+    const give = (share: number) => { for (const c of g.g.cells.slice(0, Math.round(g.total * share))) g.setOwner(c, g.you!.id); };
+    give(0.5); expect(g.botCap()).toBeLessThanOrEqual(4); expect(g.botCap()).toBeGreaterThanOrEqual(3);
+    for (const p of g.players) if (p.isBot) g.kill(p, p, 'self');
+    for (let t = 0; t < 60 * 20; t++) g.step(1 / 60);
+    expect(g.players.filter(p => p.isBot && p.alive).length).toBeLessThanOrEqual(g.botCap() + 1);
+    give(1); expect(g.botCap()).toBe(1);
+  });
+  it('never land on owned ground or near you', () => {
+    const g = new Game({ radius: 14, seed: 8, player: { name: 'You', hue: 0 }, bots: [{ name: 'B', hue: 200, personality: 'timid' as Personality }] });
+    const you = g.you!, b = g.players[1];
+    for (let i = 0; i < 40; i++) {
+      g.time = 10 + i; g.kill(b, b, 'self'); const land = you.land;
+      if (!g.spawn(b, false, true)) continue;
+      expect(you.land).toBe(land);
+      expect(Math.hypot(b.x - you.x, b.y - you.y)).toBeGreaterThanOrEqual(9);
+    }
+  });
+});

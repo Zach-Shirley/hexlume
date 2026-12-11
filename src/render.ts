@@ -1,6 +1,7 @@
 // Canvas drawing: the hex field, glowing land, trails, players and particles.
 import type { Game, Player } from './game';
 import { SQRT3 } from './hex';
+import { LandTiles } from './tiles';
 
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; hue: number; size: number; light: number }
 
@@ -16,7 +17,9 @@ export class Renderer {
   threats: number[] = []; // rivals closing on your trail: marked on screen, or by an edge arrow when off screen
   pointAt: number | null = null; // a player to point a gold guide arrow at (training)
   mini: HTMLCanvasElement; miniCtx: CanvasRenderingContext2D; miniAt = -1;
-  hex: Path2D;
+  land: LandTiles;
+  back = document.createElement('canvas'); vignette = document.createElement('canvas'); // full-screen gradients, painted once per resize
+  flashAt = -99; // when land was last captured
   prev = new Map<number, [number, number]>();
 
   constructor(public canvas: HTMLCanvasElement, public game: Game) {
@@ -25,13 +28,7 @@ export class Renderer {
     this.mini = document.createElement('canvas');
     this.mini.width = this.mini.height = 160;
     this.miniCtx = this.mini.getContext('2d')!;
-    this.hex = new Path2D();
-    for (let k = 0; k < 6; k++) {
-      const a = Math.PI / 6 + (k * Math.PI) / 3;
-      const x = Math.cos(a), y = Math.sin(a);
-      k ? this.hex.lineTo(x, y) : this.hex.moveTo(x, y);
-    }
-    this.hex.closePath();
+    this.land = new LandTiles(game);
     this.resize();
   }
 
@@ -40,6 +37,15 @@ export class Renderer {
     this.w = window.innerWidth; this.h = window.innerHeight;
     this.canvas.width = Math.round(this.w * this.dpr); this.canvas.height = Math.round(this.h * this.dpr);
     this.canvas.style.width = this.w + 'px'; this.canvas.style.height = this.h + 'px';
+    const paint = (c: HTMLCanvasElement, r0: number, from: string, to: string) => {
+      c.width = this.w; c.height = this.h;
+      const t = c.getContext('2d')!;
+      const gr = t.createRadialGradient(this.w / 2, this.h / 2, r0, this.w / 2, this.h / 2, Math.max(this.w, this.h) * 0.75);
+      gr.addColorStop(0, from); gr.addColorStop(1, to);
+      t.fillStyle = gr; t.fillRect(0, 0, this.w, this.h);
+    };
+    paint(this.back, 0, '#120c18', '#050408');
+    paint(this.vignette, Math.min(this.w, this.h) * 0.35, 'rgba(0,0,0,0)', 'rgba(0,0,0,0.6)');
     this.scale = Math.max(15, Math.min(34, Math.min(this.w, this.h) / 21));
   }
 
@@ -61,6 +67,7 @@ export class Renderer {
   onCapture(cells: number[], hue: number, now: number, x?: number, y?: number) {
     const g = this.game.g;
     for (const c of cells) this.flash[c] = now;
+    this.flashAt = now;
     if (x !== undefined && y !== undefined && cells.length > 4) this.waves.push({ x, y: y!, r: Math.min(14, 2 + Math.sqrt(cells.length) * 1.1), hue, t: now });
     const n = Math.min(cells.length, 40);
     for (let i = 0; i < n; i++) {
@@ -82,83 +89,44 @@ export class Renderer {
       const k = 1 - Math.exp(-dt * 8);
       this.camX += (fx - this.camX) * k; this.camY += (fy - this.camY) * k;
     }
+    if (Math.abs(this.zoom - 1) < 0.002) this.zoom = 1; // exact, so land tiles copy one to one
     const s = this.scale * this.zoom;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    // Background
-    const bg = ctx.createRadialGradient(this.w / 2, this.h / 2, 0, this.w / 2, this.h / 2, Math.max(this.w, this.h) * 0.75);
-    bg.addColorStop(0, '#120c18'); bg.addColorStop(1, '#050408');
-    ctx.fillStyle = bg; ctx.fillRect(0, 0, this.w, this.h);
+    ctx.drawImage(this.back, 0, 0, this.w, this.h);
 
     let sx = 0, sy = 0;
     if (this.shake > 0) { sx = (Math.random() - 0.5) * this.shake; sy = (Math.random() - 0.5) * this.shake; this.shake = Math.max(0, this.shake - dt * 40); }
-    ctx.setTransform(this.dpr * s, 0, 0, this.dpr * s, this.dpr * (this.w / 2 - this.camX * s + sx), this.dpr * (this.h / 2 - this.camY * s + sy));
+    // Land: ready-painted tiles, placed on whole pixels so they stay sharp.
+    const ps = this.dpr * s;
+    const ox = Math.round(this.dpr * (this.w / 2 - this.camX * s + sx)), oy = Math.round(this.dpr * (this.h / 2 - this.camY * s + sy));
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    this.land.draw(ctx, ox, oy, ps, this.dpr * this.scale, this.canvas.width, this.canvas.height);
+    ctx.setTransform(ps, 0, 0, ps, ox, oy);
 
     const halfW = this.w / 2 / s + 2, halfH = this.h / 2 / s + 2;
     const minX = this.camX - halfW, maxX = this.camX + halfW, minY = this.camY - halfH, maxY = this.camY + halfH;
-    const vis: number[] = [];
-    for (const c of g.cells) {
-      const x = g.cx[c], y = g.cy[c];
-      if (x < minX || x > maxX || y < minY || y > maxY) continue;
-      vis.push(c);
-    }
-
-    // World edge glow: every side of a cell that faces the void (outer rim or a pit)
-    const voidEdge = new Path2D();
-    for (const c of vis) for (let k = 0; k < 6; k++) {
-      if (g.nbr[c * 6 + k] >= 0) continue;
-      const a = dirAngle(k), c1 = a - Math.PI / 6, c2 = a + Math.PI / 6;
-      voidEdge.moveTo(g.cx[c] + Math.cos(c1) * 1.08, g.cy[c] + Math.sin(c1) * 1.08);
-      voidEdge.lineTo(g.cx[c] + Math.cos(c2) * 1.08, g.cy[c] + Math.sin(c2) * 1.08);
-    }
-    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-    ctx.strokeStyle = 'rgba(255,60,90,0.13)'; ctx.lineWidth = 1.2; ctx.stroke(voidEdge);
-    ctx.strokeStyle = 'rgba(255,90,120,0.6)'; ctx.lineWidth = 0.14; ctx.stroke(voidEdge);
-
-    // Neutral cells
-    ctx.fillStyle = 'rgba(160,140,210,0.055)';
-    ctx.beginPath();
-    const hexAt = (path: CanvasRenderingContext2D | Path2D, c: number, r: number) => {
+    const onScreen = (c: number) => g.cx[c] > minX && g.cx[c] < maxX && g.cy[c] > minY && g.cy[c] < maxY;
+    const hexAt = (c: number, r: number) => {
       const x = g.cx[c], y = g.cy[c];
       for (let k = 0; k < 6; k++) {
         const a = Math.PI / 6 + (k * Math.PI) / 3;
-        const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
-        k ? path.lineTo(px, py) : path.moveTo(px, py);
+        k ? ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r) : ctx.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
       }
-      path.closePath();
+      ctx.closePath();
     };
-    for (const c of vis) if (game.owner[c] < 0 && game.trailOf[c] < 0) hexAt(ctx, c, 0.86);
-    ctx.fill();
-
-    // Land, grouped by owner
-    const groups = new Map<number, number[]>();
-    for (const c of vis) { const o = game.owner[c]; if (o >= 0) { let a = groups.get(o); if (!a) groups.set(o, a = []); a.push(c); } }
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-    for (const [o, cells] of groups) {
-      const p = game.players[o];
-      ctx.fillStyle = `hsl(${p.hue} 60% 25%)`;
-      ctx.beginPath(); for (const c of cells) hexAt(ctx, c, 0.99); ctx.fill();
-      ctx.fillStyle = `hsl(${p.hue} 75% 39%)`;
-      ctx.beginPath(); for (const c of cells) hexAt(ctx, c, 0.72); ctx.fill();
-      // Freshly captured cells shimmer
-      ctx.fillStyle = `hsla(${p.hue} 100% 80% / 0.5)`;
-      ctx.beginPath(); let any = false;
-      for (const c of cells) { const t = now - this.flash[c]; if (t < 0.6) { hexAt(ctx, c, 0.9 * (1 - t / 0.6) + 0.1); any = true; } }
-      if (any) ctx.fill();
-      // Border edges
-      const edge = new Path2D();
-      for (const c of cells) {
-        for (let k = 0; k < 6; k++) {
-          const n = g.nbr[c * 6 + k];
-          if (n >= 0 && game.owner[n] === o) continue;
-          // neighbour direction k → edge between corners
-          const a = dirAngle(k);
-          const c1 = a - Math.PI / 6, c2 = a + Math.PI / 6;
-          edge.moveTo(g.cx[c] + Math.cos(c1), g.cy[c] + Math.sin(c1));
-          edge.lineTo(g.cx[c] + Math.cos(c2), g.cy[c] + Math.sin(c2));
-        }
+    // Freshly captured cells shimmer
+    if (now - this.flashAt < 0.6) {
+      const fresh = new Map<number, number[]>();
+      for (const c of g.cells) {
+        const o = game.owner[c];
+        if (o < 0 || now - this.flash[c] >= 0.6 || !onScreen(c)) continue;
+        let a = fresh.get(o); if (!a) fresh.set(o, a = []); a.push(c);
       }
-      ctx.strokeStyle = `hsla(${p.hue} 100% 60% / 0.22)`; ctx.lineWidth = 0.55; ctx.stroke(edge);
-      ctx.strokeStyle = `hsl(${p.hue} 100% 68%)`; ctx.lineWidth = 0.13; ctx.stroke(edge);
+      for (const [o, cells] of fresh) {
+        ctx.fillStyle = `hsla(${game.players[o].hue} 100% 80% / 0.5)`;
+        ctx.beginPath(); for (const c of cells) hexAt(c, 0.9 * (1 - (now - this.flash[c]) / 0.6) + 0.1); ctx.fill();
+      }
     }
 
     // Trails
@@ -166,7 +134,7 @@ export class Renderer {
     for (const p of game.players) {
       if (!p.alive || !p.trail.length) continue;
       ctx.fillStyle = `hsla(${p.hue} 90% 55% / ${0.18 + pulse * 0.08})`;
-      ctx.beginPath(); for (const c of p.trail) hexAt(ctx, c, 0.86); ctx.fill();
+      ctx.beginPath(); for (const c of p.trail) if (onScreen(c)) hexAt(c, 0.86); ctx.fill();
       const path = new Path2D();
       const pts = p.path;
       if (pts.length >= 2) { path.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) path.lineTo(pts[i], pts[i + 1]); }
@@ -208,6 +176,7 @@ export class Renderer {
       if (x < minX || x > maxX || y < minY || y > maxY) continue;
       const born = Math.min(1, (now - (this.bornSeen.get(p.id) ?? now)) / 0.4);
       const r = 0.62 * (0.4 + 0.6 * born);
+      ctx.globalAlpha = game.harmless(p) ? 0.5 : 1; // a bot that just dropped in looks ghostly until it can pop anyone
       const glow = ctx.createRadialGradient(x, y, 0, x, y, r * 2.4);
       glow.addColorStop(0, `hsla(${p.hue} 100% 65% / 0.55)`); glow.addColorStop(1, `hsla(${p.hue} 100% 50% / 0)`);
       ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(x, y, r * 2.4, 0, Math.PI * 2); ctx.fill();
@@ -242,6 +211,7 @@ export class Renderer {
         ctx.beginPath(); ctx.arc(x, y, r + 0.18 + pulse * 0.05, 0, Math.PI * 2); ctx.stroke();
       }
     }
+    ctx.globalAlpha = 1;
     // Names (screen space so text stays crisp)
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
@@ -256,10 +226,7 @@ export class Renderer {
       ctx.fillStyle = p === game.you ? '#fff' : `hsl(${p.hue} 100% 86%)`;
       ctx.fillText(p.name, px + sx, py + sy - s * 0.95);
     }
-    // Vignette
-    const vg = ctx.createRadialGradient(this.w / 2, this.h / 2, Math.min(this.w, this.h) * 0.35, this.w / 2, this.h / 2, Math.max(this.w, this.h) * 0.75);
-    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.6)');
-    ctx.fillStyle = vg; ctx.fillRect(0, 0, this.w, this.h);
+    ctx.drawImage(this.vignette, 0, 0, this.w, this.h);
     for (const id of this.threats) this.marker(pos.get(id), now, 355, true, sx, sy);
     if (this.pointAt !== null && game.players[this.pointAt]?.alive) this.marker(pos.get(this.pointAt), now, 48, false, sx, sy);
     if (this.danger > 0.01) {

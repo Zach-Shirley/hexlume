@@ -23,7 +23,7 @@ body { touch-action: none; user-select: none; -webkit-user-select: none; }
 .pct span { font-size: 22px; color: var(--dim); margin-left: 2px; }
 .sub { margin-top: 4px; font-size: 13px; color: var(--dim); font-weight: 600; }
 .right { position: absolute; right: max(12px, env(safe-area-inset-right)); top: max(10px, env(safe-area-inset-top)); display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
-.board { min-width: 170px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 8px 10px; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); font-size: 13px; }
+.board { min-width: 170px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 8px 10px; font-size: 13px; }
 .board .r { display: flex; align-items: center; gap: 7px; padding: 2px 0; }
 .board .r .n { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 110px; }
 .board .r .v { font-variant-numeric: tabular-nums; color: var(--dim); }
@@ -33,7 +33,7 @@ body { touch-action: none; user-select: none; -webkit-user-select: none; }
 .board .sep { height: 1px; background: var(--line); margin: 4px 0; }
 #mini { width: 120px; height: 120px; }
 .pause-btn { position: absolute; left: max(14px, env(safe-area-inset-left)); bottom: max(14px, env(safe-area-inset-bottom)); pointer-events: auto; }
-.icon-btn { width: 46px; height: 46px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); color: var(--text); font-size: 15px; cursor: pointer; backdrop-filter: blur(10px); }
+.icon-btn { width: 46px; height: 46px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); color: var(--text); font-size: 15px; cursor: pointer; }
 
 .feed { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(18px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; width: min(92vw, 420px); }
 .feed div { background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 5px 14px; font-size: 13px; font-weight: 600; animation: feed 3.2s ease forwards; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
@@ -213,7 +213,7 @@ input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255, 61, 9
 }
 
 /* Training coach card */
-.coach { position: fixed; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(92vw, 440px); background: var(--panel); border: 1px solid rgba(255, 196, 61, 0.45); border-radius: 18px; padding: 10px 14px 10px 54px; pointer-events: none; box-shadow: 0 0 30px rgba(255, 196, 61, 0.15); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.coach { position: fixed; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(92vw, 440px); background: var(--panel); border: 1px solid rgba(255, 196, 61, 0.45); border-radius: 18px; padding: 10px 14px 10px 54px; pointer-events: none; box-shadow: 0 0 30px rgba(255, 196, 61, 0.15); }
 .coach .cs { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 900; color: #1a1006; background: linear-gradient(135deg, #ffd65c, #ff9e3d); }
 .coach b { display: block; font-size: 17px; font-weight: 900; }
 .coach small { display: block; color: var(--dim); font-size: 13px; margin-top: 1px; }

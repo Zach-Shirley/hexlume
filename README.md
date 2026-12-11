@@ -1,6 +1,6 @@
 # Hex Territory.io
 
-**Status: v1.8 (December 2026).** Playable on desktop and phones, installable, plays offline.
+**Status: v1.9 (December 2026).** Playable on desktop and phones, installable, plays offline.
 
 Hex Territory.io is a territory game on a glowing hex field. You're an orb of light. Leave your land and you draw a trail behind you. Loop back home and the trail, plus every hex inside the loop, lights up in your colour. Touch a rival's trail and they pop. But if anyone touches yours, or you cross it yourself, you pop instead. Your score is the share of the map that glows in your colour.
 
@@ -60,7 +60,7 @@ Every bot has a personality:
 
 Arenas also set how hard bots hunt you. Chill and Classic bots steer around your trail unless they're hunting, and nobody hunts you right after you spawn.
 
-Each bot plans a loop (out, sideways, home). It heads home early when an enemy gets near its trail, and it steers around its own trail and the world's edge. Popped bots respawn a few seconds later, sometimes under a new name.
+Each bot plans a loop (out, sideways, home). It heads home early when an enemy gets near its trail, and it steers around its own trail and the world's edge. Popped bots respawn a few seconds later, sometimes under a new name. A bot that joins mid-game lands on open ground away from you, and can't pop anyone for its first 4 seconds (it looks faded until then). Fewer bots come back as one player's share of the map grows: if you own half of a Chill map, about 4 of its 8 bots return. Teams keeps its full count.
 
 ## Run it locally
 
@@ -81,13 +81,13 @@ Vite and TypeScript, drawn on a 2D canvas, with no runtime dependencies.
 - `src/hex.ts` holds the axial hex grid, a hexagon of radius 28 to 34.
 - `src/game.ts` holds the rules on a fixed 60 Hz step: smooth steering with a turn-rate limit (the human turns about twice as tight as bots, tight enough for a U-turn about one hex wide that never crosses its own trail), trails, captures, cuts, head-on bumps and swallowing.
 - A capture floods outward from the map's edge through every hex you don't own. Whatever the flood can't reach is enclosed and becomes yours. On a hex grid, any two cells that touch share an edge, so a trail can never leak diagonally.
-- `src/bot.ts` holds the bot brains. `src/render.ts` paints the glowing land, trails, orbs and particles.
+- `src/bot.ts` holds the bot brains. `src/render.ts` paints trails, orbs and particles, over land that `src/tiles.ts` paints once into tiles and repaints only where it changes hands.
 - All music and sound effects are synthesised in code with Web Audio (`src/audio.ts`): an original dark synth loop, plus capture chimes, cuts and pops.
 - `build/pwa-plugin.ts` writes a service worker that precaches the build relative to its own scope, so the same build works at `/` or under `/play/hexlume/`.
 
 ## Verification
 
-- `npm test` (24 tests):
+- `npm test` (33 tests):
   - hex grid round-trips;
   - a loop captures its trail and the inside;
   - trails aren't land until the loop closes;

@@ -681,7 +681,7 @@ function frame(now: number) {
   if (you && you.alive && you.trail.length && state === 'play' && !game.shielded(you)) {
     const g = game.g;
     for (const o of game.players) {
-      if (o === you || !o.alive || game.ally(o, you)) continue;
+      if (o === you || !o.alive || game.ally(o, you) || game.harmless(o)) continue;
       let near = Infinity;
       for (let i = 0; i < you.trail.length; i += 2) {
         const c = you.trail[i];
