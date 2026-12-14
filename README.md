@@ -1,6 +1,6 @@
 # Hex Territory.io
 
-**Status: v1.10 (December 2026).** Playable on desktop and phones, installable, plays offline.
+**Status: v1.11 (December 2026).** Playable on desktop and phones, installable, plays offline.
 
 Hex Territory.io is a territory game on a glowing hex field. You're an orb of light. Leave your land and you draw a trail behind you. Loop back home and the trail, plus every hex inside the loop, lights up in your colour. Touch a rival's trail and they pop. But if anyone touches yours, or you cross it yourself, you pop instead. Your score is the share of the map that glows in your colour.
 
@@ -17,6 +17,10 @@ Hex Territory.io is a territory game on a glowing hex field. You're an orb of li
 - Close a loop to claim everything inside it. Small loops are safe. Big loops grab more, but your trail is out there longer.
 - When you spawn, a dashed ring shields your trail (and stops bumps) for a few seconds (15 in Chill, 10 in Classic, 6 in Frenzy). Use it to grab land fast.
 - Cut a rival's trail to pop them. Their land goes free. If you swallow all of someone's land with a loop, they pop too.
+- **The Tyrant** (Endless in Classic and Frenzy): once you hold 45% (Classic) or 35% (Frenzy), a crowned rival tears a base out of your land and carves toward you, hunting only your trail. It has hearts (Frenzy 3, Classic 2; one fewer on Easy, one more on Hard, two more on Expert). Each cut of its trail costs it a heart and a few seconds of shield. Looping round its base doesn't swallow it. Beat it and it comes back with an extra heart once you hold 75% (Frenzy) or 85% (Classic); if you never beat it, it gets angrier instead. You can't own every hex while it holds land.
+- **The last stand:** from that same share, when there's no open ground left, rebels rise out of your land, far from you (12 in Frenzy, 6 in Classic), and at least 5 (Frenzy) or 3 (Classic) bots stay in play until they run out.
+- **Achievements** (🏅 Goals on the menu): 15 lasting goals, such as beating the Tyrant, owning every hex, 10 cuts in a game, or surviving 3 minutes against Expert bots. Some unlock orb styles: **Crown** for beating the Tyrant, **Sun** for owning every hex, and **Prism** for any 8 achievements.
+- **Map size:** Normal, or **Big**: 35% wider with half again as many bots (Frenzy Big is 24 bots on 6,487 hexes).
 - **Arenas:**
   - **Chill:** 8 slower bots.
   - **Classic:** 11 bots.
@@ -44,7 +48,7 @@ Hex Territory.io is a territory game on a glowing hex field. You're an orb of li
   - **Guard:** your trail can't be cut for 6 s.
   - **Burst:** claims the hexes around you on the spot.
   - Bots grab them too.
-- **Bot difficulty** (Easy, Normal or Hard) is set apart from arena size. It scales bot speed, reaction time, how hard they hunt you, how long your spawn shield lasts and how careful they are. Easy and Hard keep their own best scores.
+- **Bot difficulty** (Easy, Normal, Hard or Expert) is set apart from arena size. It scales bot speed, reaction time, how hard they hunt you, how long your spawn shield lasts and how careful they are. Easy, Hard and Expert keep their own best scores, and so do Big maps.
 - Sound cues: a soft warning blip when a rival is about to reach your trail, chimes for 10/25/50/75% and finished challenges, and a ticking clock in the last 10 seconds of Blitz and Teams.
 - When a rival closes in on your trail, a red ring and **!** mark it. If it's off screen, a red arrow on the screen edge points at it. When it's very close, the screen edge pulses red.
 - Each arena and mode saves your best share of the map on your device. **Records** keeps your best games (name, arena, mode, map, difficulty and date), with All, Endless, Blitz and Teams tabs.

@@ -242,3 +242,19 @@ body.training .hud .power { bottom: calc(max(18px, env(safe-area-inset-bottom)) 
   .daily { padding: 5px 8px; gap: 1px; font-size: 11px; }
   #menu .best { display: none; }
 }
+
+/* The Tyrant's hearts, top middle */
+.bossbar { position: absolute; left: 50%; top: calc(54px + env(safe-area-inset-top)); transform: translateX(-50%); background: rgba(20, 12, 2, 0.75); border: 1px solid hsla(45, 100%, 60%, 0.5); color: hsl(45 100% 78%); padding: 4px 12px; border-radius: 999px; font-weight: 800; font-size: 14px; white-space: nowrap; pointer-events: none; }
+.bossbar span { color: hsl(350 100% 66%); letter-spacing: 1px; }
+.bossbar i { font-style: normal; color: rgba(255, 255, 255, 0.2); }
+.bossbar em { font-style: normal; font-weight: 600; font-size: 12px; color: hsl(190 100% 75%); }
+#goals-btn { width: 100%; }
+.goals { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: min(60vh, 520px); overflow-y: auto; text-align: left; }
+.goals li { display: grid; grid-template-columns: 24px 1fr auto; gap: 8px; align-items: center; background: rgba(0, 0, 0, 0.28); border-radius: 12px; padding: 7px 10px; font-size: 13px; color: var(--dim); }
+.goals li b { display: block; color: #f3ecf7; font-size: 14px; }
+.goals li.ok { background: hsla(45, 90%, 50%, 0.12); }
+.goals li.ok b { color: hsl(45 100% 75%); }
+.goals .ck { text-align: center; }
+.goals .rw { font-size: 11px; font-weight: 800; color: hsl(45 100% 72%); background: hsla(45, 100%, 50%, 0.12); padding: 2px 7px; border-radius: 999px; white-space: nowrap; }
+.seg.four button, #diffs button { min-width: 0; }
+@media (max-width: 520px) { .bossbar { top: calc(82px + env(safe-area-inset-top)); font-size: 13px; } }

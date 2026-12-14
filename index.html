@@ -26,6 +26,7 @@
       </div>
       <div class="timer" id="timer" hidden>3:00</div>
       <div class="power" id="power" hidden></div>
+      <div class="bossbar" id="bossbar" hidden></div>
       <button class="icon-btn pause-btn" id="pause" type="button" aria-label="Pause">❚❚</button>
     </div>
     <div class="feed" id="feed"></div>
@@ -63,6 +64,7 @@
           <button class="btn small" id="menu-train" type="button">🎯 Training</button>
           <button class="btn small" id="records-btn" type="button">🏆 Records</button>
         </div>
+        <button class="btn small" id="goals-btn" type="button">🏅 Goals</button>
         <div class="row">
           <button class="btn small" id="music-btn" type="button" aria-pressed="true">♪ Music</button>
           <button class="btn small" id="sfx-btn" type="button" aria-pressed="true">🔊 Sound</button>
@@ -93,25 +95,31 @@
             <button type="button" data-kind="teams">Teams<small>3 min, 3 teams</small></button>
           </div>
         </div>
-        <div class="field-row">
-          <div class="field">
-            <span>Bots</span>
-            <div class="seg" id="diffs">
-              <button type="button" data-diff="easy">Easy</button>
-              <button type="button" data-diff="normal">Normal</button>
-              <button type="button" data-diff="hard">Hard</button>
-            </div>
+        <div class="field">
+          <span>Bots</span>
+          <div class="seg" id="diffs">
+            <button type="button" data-diff="easy">Easy</button>
+            <button type="button" data-diff="normal">Normal</button>
+            <button type="button" data-diff="hard">Hard</button>
+            <button type="button" data-diff="expert">Expert</button>
           </div>
-          <div class="field">
-            <span>Power-ups</span>
-            <div class="seg two" id="powers">
-              <button type="button" data-power="on">On</button>
-              <button type="button" data-power="off">Off</button>
-            </div>
+        </div>
+        <div class="field">
+          <span>Power-ups</span>
+          <div class="seg two" id="powers">
+            <button type="button" data-power="on">On</button>
+            <button type="button" data-power="off">Off</button>
           </div>
         </div>
         </div>
         <div class="col">
+        <div class="field">
+          <span>Map size</span>
+          <div class="seg two" id="sizes">
+            <button type="button" data-size="normal">Normal</button>
+            <button type="button" data-size="big">Big<small>wider, more bots</small></button>
+          </div>
+        </div>
         <div class="field">
           <span>Map</span>
           <div class="maps" id="maps"></div>
@@ -141,6 +149,15 @@
       </div>
     </section>
 
+    <section class="overlay" id="goals" hidden>
+      <div class="panel">
+        <h2>🏅 Goals</h2>
+        <p class="hint" id="goals-sum"></p>
+        <ul class="goals" id="goals-list"></ul>
+        <button class="btn primary" id="goals-close" type="button">Back</button>
+      </div>
+    </section>
+
     <section class="overlay" id="how" hidden>
       <div class="panel wide">
         <div class="col">
@@ -153,6 +170,7 @@
           <li><b>Shield first.</b> A dashed ring protects you for the first few seconds, so grab land fast.</li>
           <li><b>Power-ups:</b> <b style="color:hsl(48 100% 70%)">Boost</b> speeds you up, <b style="color:hsl(190 100% 70%)">Guard</b> protects your trail and <b style="color:hsl(300 100% 75%)">Burst</b> claims the hexes around you.</li>
           <li><b>Popped?</b> Endless gives you one revive per run. Blitz and Teams always bring you back.</li>
+          <li><b>The Tyrant:</b> in Endless Classic and Frenzy, a crowned rival arrives once you hold a big share. Cut its trail once per ♥ to beat it. It returns for a last stand, when rebels can also rise out of your land.</li>
           <li><b>Own every hex</b> and you win outright.</li>
         </ol>
         </div>

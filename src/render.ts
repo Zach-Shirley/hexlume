@@ -16,6 +16,7 @@ export class Renderer {
   danger = 0; // 0..1, red edge pulse when a rival is near your trail
   threats: number[] = []; // rivals closing on your trail: marked on screen, or by an edge arrow when off screen
   pointAt: number | null = null; // a player to point a gold guide arrow at (training)
+  bossId: number | null = null; // the Tyrant, marked when it's off screen
   mini: HTMLCanvasElement; miniCtx: CanvasRenderingContext2D; miniAt = -1; miniImg: ImageData; miniDrawn = -1;
   land: LandTiles;
   back = document.createElement('canvas'); vignette = document.createElement('canvas'); // full-screen gradients, painted once per resize
@@ -176,7 +177,7 @@ export class Renderer {
       const [x, y] = pos.get(p.id)!;
       if (x < minX || x > maxX || y < minY || y > maxY) continue;
       const born = Math.min(1, (now - (this.bornSeen.get(p.id) ?? now)) / 0.4);
-      const r = 0.62 * (0.4 + 0.6 * born);
+      const r = 0.62 * (0.4 + 0.6 * born) * (p.boss ? 1.65 : 1);
       ctx.globalAlpha = game.harmless(p) ? 0.5 : 1; // a bot that just dropped in looks ghostly until it can pop anyone
       const glow = ctx.createRadialGradient(x, y, 0, x, y, r * 2.4);
       glow.addColorStop(0, `hsla(${p.hue} 100% 65% / 0.55)`); glow.addColorStop(1, `hsla(${p.hue} 100% 50% / 0)`);
@@ -190,7 +191,8 @@ export class Renderer {
           ctx.lineTo(x - Math.cos(p.heading) * (1.8 + Math.random() * 0.6) + ox, y - Math.sin(p.heading) * (1.8 + Math.random() * 0.6) + oy); ctx.stroke();
         }
       }
-      drawOrb(ctx, p.skin, p.hue, x, y, r, now, p.heading);
+      if (p.boss) drawTyrant(ctx, x, y, r, now, game.shielded(p));
+      else drawOrb(ctx, p.skin, p.hue, x, y, r, now, p.heading);
       // Heading chevron
       const hx = x + Math.cos(p.heading) * r * 1.45, hy = y + Math.sin(p.heading) * r * 1.45;
       ctx.fillStyle = `hsl(${p.hue} 100% 88%)`;
@@ -223,13 +225,16 @@ export class Renderer {
       const [px, py] = this.toScreen(x, y);
       if (px < -50 || px > this.w + 50 || py < -50 || py > this.h + 50) continue;
       ctx.fillStyle = 'rgba(0,0,0,0.55)';
-      ctx.fillText(p.name, px + sx + 1, py + sy - s * 0.95 + 1);
+      const ny = py + sy - s * (p.boss ? 1.9 : 0.95);
+      ctx.fillText(p.name, px + sx + 1, ny + 1);
       ctx.fillStyle = p === game.you ? '#fff' : `hsl(${p.hue} 100% 86%)`;
-      ctx.fillText(p.name, px + sx, py + sy - s * 0.95);
+      ctx.fillText(p.name, px + sx, ny);
+      if (p.boss) { ctx.fillStyle = 'hsl(350 100% 66%)'; ctx.fillText('♥'.repeat(p.boss.hearts), px + sx, ny - s * 0.6); }
     }
     ctx.drawImage(this.vignette, 0, 0, this.w, this.h);
     for (const id of this.threats) this.marker(pos.get(id), now, 355, true, sx, sy);
     if (this.pointAt !== null && game.players[this.pointAt]?.alive) this.marker(pos.get(this.pointAt), now, 48, false, sx, sy);
+    if (this.bossId !== null && !this.threats.includes(this.bossId)) this.marker(pos.get(this.bossId), now, 45, false, sx, sy);
     if (this.danger > 0.01) {
       const a = this.danger * (0.35 + 0.25 * Math.sin(now * 14));
       const dg = ctx.createRadialGradient(this.w / 2, this.h / 2, Math.min(this.w, this.h) * 0.3, this.w / 2, this.h / 2, Math.max(this.w, this.h) * 0.72);
@@ -329,7 +334,25 @@ export const SKINS = [
   { name: 'Gem', unlock: 15 },
   { name: 'Orbit', unlock: 25 },
   { name: 'Comet', unlock: 999 }, // unlocked by daily challenges, not by share
+  { name: 'Crown', unlock: 999 }, // these three come from achievements
+  { name: 'Sun', unlock: 999 },
+  { name: 'Prism', unlock: 999 },
 ];
+
+/** The Tyrant: a dark gold orb under a spiked crown. */
+function drawTyrant(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, now: number, shielded: boolean) {
+  const body = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, r * 0.1, x, y, r);
+  body.addColorStop(0, 'hsl(45 100% 80%)'); body.addColorStop(0.5, 'hsl(35 90% 45%)'); body.addColorStop(1, 'hsl(20 80% 18%)');
+  ctx.fillStyle = body; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'hsl(0 0% 8%)'; // eyes
+  for (const k of [-1, 1]) { ctx.beginPath(); ctx.ellipse(x + k * r * 0.32, y + r * 0.05, r * 0.13, r * 0.2, k * 0.35, 0, Math.PI * 2); ctx.fill(); }
+  const cy = y - r * 0.78, w = r * 0.9;
+  ctx.fillStyle = 'hsl(48 100% 62%)'; ctx.beginPath(); ctx.moveTo(x - w, cy + r * 0.25);
+  for (let i = 0; i <= 4; i++) { const px = x - w + (i * w) / 2; ctx.lineTo(px, cy - r * (i % 2 ? 0.25 : 0.62)); if (i < 4) ctx.lineTo(px + w / 4, cy - r * 0.08); }
+  ctx.lineTo(x + w, cy + r * 0.25); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = 'hsl(350 100% 60%)'; ctx.beginPath(); ctx.arc(x, cy - r * 0.05, r * 0.1, 0, Math.PI * 2); ctx.fill();
+  if (shielded) { ctx.strokeStyle = `hsla(190 100% 80% / ${0.5 + 0.3 * Math.sin(now * 12)})`; ctx.lineWidth = r * 0.12; ctx.beginPath(); ctx.arc(x, y, r * 1.25, 0, Math.PI * 2); ctx.stroke(); }
+}
 
 /** Draw an orb body in one of the skin styles. */
 export function drawOrb(ctx: CanvasRenderingContext2D, skin: number, hue: number, x: number, y: number, r: number, now: number, heading = 0) {
@@ -359,6 +382,30 @@ export function drawOrb(ctx: CanvasRenderingContext2D, skin: number, hue: number
       ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(ax, ay); ctx.lineTo(bx, by); ctx.closePath(); ctx.fill();
     }
     ctx.fillStyle = `hsla(${hue} 100% 95% / 0.8)`; ctx.beginPath(); ctx.arc(x - r * 0.25, y - r * 0.3, r * 0.18, 0, Math.PI * 2); ctx.fill();
+    return;
+  }
+  if (skin === 6) { // Crown: a small gold crown riding on the orb
+    ctx.fillStyle = body; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    const cy = y - r * 0.72, w = r * 0.62;
+    ctx.fillStyle = 'hsl(48 100% 64%)'; ctx.beginPath(); ctx.moveTo(x - w, cy + r * 0.22);
+    ctx.lineTo(x - w, cy - r * 0.35); ctx.lineTo(x - w / 2, cy - r * 0.05); ctx.lineTo(x, cy - r * 0.5); ctx.lineTo(x + w / 2, cy - r * 0.05); ctx.lineTo(x + w, cy - r * 0.35); ctx.lineTo(x + w, cy + r * 0.22);
+    ctx.closePath(); ctx.fill();
+    return;
+  }
+  if (skin === 7) { // Sun: a bright core with turning rays
+    ctx.fillStyle = `hsl(${hue} 100% 70%)`; ctx.beginPath();
+    for (let i = 0; i < 24; i++) { const a = now * 0.8 + (i * Math.PI) / 12, rr = i % 2 ? r * 0.95 : r * 1.35; i ? ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr) : ctx.moveTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = body; ctx.beginPath(); ctx.arc(x, y, r * 0.85, 0, Math.PI * 2); ctx.fill();
+    return;
+  }
+  if (skin === 8) { // Prism: a slowly turning wheel of colours
+    for (let k = 0; k < 6; k++) {
+      const a0 = now * 0.9 + (k * Math.PI) / 3;
+      ctx.fillStyle = `hsl(${(hue + k * 60) % 360} 95% 62%)`;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, r, a0, a0 + Math.PI / 3); ctx.closePath(); ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.beginPath(); ctx.arc(x, y, r * 0.3, 0, Math.PI * 2); ctx.fill();
     return;
   }
   if (skin === 5) { // Comet: a bright head with a flickering tail streaming behind it

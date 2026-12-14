@@ -4,22 +4,30 @@ import type { Personality } from './bot';
 import { Renderer, SKINS, drawOrb, POWER_LOOK } from './render';
 import { MAPS, MapId, makeGrid, cellAt } from './hex';
 import * as audio from './audio';
+import { ACHS, PRISM_AT } from './achievements';
 import { Chal, RunStats, dailySet, dayKey, done as chalDone, value as chalValue, progressText } from './challenges';
 
 type Mode = 'chill' | 'classic' | 'frenzy';
 type Kind = 'endless' | 'blitz' | 'teams';
-type Diff = 'easy' | 'normal' | 'hard';
+type Diff = 'easy' | 'normal' | 'hard' | 'expert';
+type Size = 'normal' | 'big';
 // Difficulty scales the arena's bot settings.
 const DIFFS: Record<Diff, { label: string; speed: number; think: number; hunt: number; grace: number; caution: number }> = {
   easy: { label: 'Easy', speed: 0.92, think: 1.4, hunt: 0.4, grace: 1.4, caution: 1.3 },
   normal: { label: 'Normal', speed: 1, think: 1, hunt: 1, grace: 1, caution: 1 },
   hard: { label: 'Hard', speed: 1.06, think: 0.7, hunt: 1.6, grace: 0.6, caution: 0.8 },
+  expert: { label: 'Expert', speed: 1.1, think: 0.5, hunt: 2, grace: 0.45, caution: 0.7 },
 };
+const HEARTS: Record<Diff, number> = { easy: -1, normal: 0, hard: 1, expert: 2 }; // extra Tyrant hearts
+const BIG = { radius: 1.35, bots: 1.5 }; // a Big map is this much wider, with this many more bots
 const BLITZ_SECS = 180;
-const MODES: Record<Mode, { label: string; radius: number; mix: [Personality, number][]; speed: number; think: number; huntYou: number; grace: number; shield: number }> = {
+interface End { boss: { at: number; again: number; hearts: number; speed: number }; revolt: { at: number; budget: number; floor: number } }
+const MODES: Record<Mode, { label: string; radius: number; mix: [Personality, number][]; speed: number; think: number; huntYou: number; grace: number; shield: number; end?: End }> = {
   chill: { label: 'Chill', radius: 28, mix: [['timid', 3], ['builder', 3], ['hunter', 1], ['reckless', 1]], speed: 0.9, think: 0.17, huntYou: 0.25, grace: 20, shield: 15 },
-  classic: { label: 'Classic', radius: 31, mix: [['timid', 3], ['builder', 3], ['hunter', 3], ['reckless', 2]], speed: 0.96, think: 0.12, huntYou: 0.6, grace: 14, shield: 10 },
-  frenzy: { label: 'Frenzy', radius: 34, mix: [['timid', 3], ['builder', 4], ['hunter', 5], ['reckless', 3]], speed: 1, think: 0.09, huntYou: 1, grace: 8, shield: 6 },
+  classic: { label: 'Classic', radius: 31, mix: [['timid', 3], ['builder', 3], ['hunter', 3], ['reckless', 2]], speed: 0.96, think: 0.12, huntYou: 0.6, grace: 14, shield: 10,
+    end: { boss: { at: 45, again: 85, hearts: 2, speed: 1 }, revolt: { at: 85, budget: 6, floor: 3 } } },
+  frenzy: { label: 'Frenzy', radius: 34, mix: [['timid', 3], ['builder', 4], ['hunter', 5], ['reckless', 3]], speed: 1, think: 0.09, huntYou: 1, grace: 8, shield: 6,
+    end: { boss: { at: 35, again: 75, hearts: 3, speed: 1.02 }, revolt: { at: 75, budget: 12, floor: 5 } } },
 };
 const NAMES = ['Zappy', 'Nova', 'Pixel', 'Comet', 'Blitz', 'Echo', 'Mochi', 'Rocket', 'Glimmer', 'Juno', 'Orbit', 'Ziggy', 'Flare', 'Sprocket', 'Kiwi', 'Volt', 'Nimbus', 'Dash', 'Luna', 'Taco', 'Boop', 'Quasar', 'Fizz', 'Ember', 'Wisp', 'Turbo', 'Pebble', 'Halo', 'Sparky', 'Noodle', 'Pogo', 'Astro'];
 const HUES = [350, 18, 42, 80, 140, 172, 196, 220, 255, 280, 305, 328];
@@ -30,10 +38,14 @@ const canvas = $<HTMLCanvasElement>('scene');
 
 // ---------- saved settings ----------
 interface Rec { n: string; p: number; m: Mode; k: Kind; map: MapId; d: string; df?: Diff }
-interface Save { diff: Diff; powerups: boolean; records: Rec[]; name: string; hue: number; mode: Mode; kind: Kind; map: MapId; skin: number; best: Record<string, number>; blitzWins: number; music: boolean; sfx: boolean; seenHow: boolean; trained: boolean; daily: { day: string; best: Record<string, number>; done: string[] }; chals: number }
+interface Save { size: Size; ach: string[]; tyrants: number; diff: Diff; powerups: boolean; records: Rec[]; name: string; hue: number; mode: Mode; kind: Kind; map: MapId; skin: number; best: Record<string, number>; blitzWins: number; music: boolean; sfx: boolean; seenHow: boolean; trained: boolean; daily: { day: string; best: Record<string, number>; done: string[] }; chals: number }
 const KEY = 'hexlume.v1';
-const save: Save = { diff: 'normal', powerups: true, records: [], name: '', hue: 350, mode: 'classic', kind: 'endless', map: 'hive', skin: 0, best: {}, blitzWins: 0, music: true, sfx: true, seenHow: false, trained: false, daily: { day: '', best: {}, done: [] }, chals: 0 };
+const save: Save = { size: 'normal', ach: [], tyrants: 0, diff: 'normal', powerups: true, records: [], name: '', hue: 350, mode: 'classic', kind: 'endless', map: 'hive', skin: 0, best: {}, blitzWins: 0, music: true, sfx: true, seenHow: false, trained: false, daily: { day: '', best: {}, done: [] }, chals: 0 };
 try { Object.assign(save, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* fresh save */ }
+// Older saves have none of these yet.
+if (!Array.isArray(save.ach)) save.ach = [];
+if (save.size !== 'big') save.size = 'normal';
+if (!DIFFS[save.diff]) save.diff = 'normal';
 const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* private mode */ } };
 audio.setMusic(save.music); audio.setSfx(save.sfx);
 
@@ -45,11 +57,14 @@ const hueName = (h: number) => HUE_NAMES.find(([lim]) => ((h % 360) + 360) % 360
 const teamHues = (h: number) => [h, (h + 120) % 360, (h + 240) % 360];
 const TEAMS = 3;
 
+/** The arena's bots, scaled up on a Big map. */
+const mix = (mode: Mode): [Personality, number][] => MODES[mode].mix.map(([k, n]) => [k, save.size === 'big' ? Math.ceil(n * BIG.bots) : n]);
+const radius = (mode: Mode) => Math.round(MODES[mode].radius * (save.size === 'big' ? BIG.radius : 1));
 function makeBots(mode: Mode, avoidHue: number | null, teams = false): { bots: BotSpec[]; spare: BotSpec[] } {
   const m = MODES[mode];
   if (teams && avoidHue !== null) {
     const th = teamHues(avoidHue);
-    const kinds: Personality[] = shuffle(m.mix.flatMap(([k, n]) => Array(n).fill(k)));
+    const kinds: Personality[] = shuffle(mix(mode).flatMap(([k, n]) => Array(n).fill(k)));
     const names = shuffle(NAMES.slice());
     const bots = kinds.map((personality, i) => {
       const team = (i + 1) % TEAMS, slot = Math.floor(i / TEAMS);
@@ -57,7 +72,7 @@ function makeBots(mode: Mode, avoidHue: number | null, teams = false): { bots: B
     });
     return { bots, spare: names.slice(kinds.length, kinds.length + 10).map((name, i) => ({ name, hue: 0, personality: kinds[i % kinds.length] })) };
   }
-  const kinds: Personality[] = shuffle(m.mix.flatMap(([k, n]) => Array(n).fill(k)));
+  const kinds: Personality[] = shuffle(mix(mode).flatMap(([k, n]) => Array(n).fill(k)));
   const names = shuffle(NAMES.slice());
   const hues = shuffle(HUES.filter(h => avoidHue === null || Math.abs(((h - avoidHue + 540) % 360) - 180) > 22));
   const spec = (i: number): BotSpec => ({ name: names[i % names.length], hue: hues[i % hues.length] + (Math.floor(i / hues.length) * 11), personality: kinds[i % kinds.length] });
@@ -71,8 +86,10 @@ function newGame(mode: Mode, withPlayer: boolean): Game {
   const teams = withPlayer && kind === 'teams';
   const D = DIFFS[save.diff] ?? DIFFS.normal;
   const { bots, spare } = makeBots(mode, withPlayer ? save.hue : null, teams);
+  const end = withPlayer && kind === 'endless' ? m.end : undefined;
   const g = new Game({
-    radius: m.radius, map: save.map, bots, powerups: save.powerups,
+    radius: radius(mode), map: save.map, bots, powerups: save.powerups,
+    boss: end && { ...end.boss, hearts: Math.max(1, end.boss.hearts + HEARTS[save.diff]) }, revolt: end?.revolt,
     botSpeed: m.speed * D.speed, botThink: m.think * D.think, huntYou: Math.min(1, m.huntYou * D.hunt),
     youGrace: m.grace * D.grace, shield: Math.round(m.shield * D.grace), caution: D.caution,
     player: withPlayer ? { name: save.name.trim() || 'You', hue: save.hue, skin: save.skin, team: teams ? 0 : -1 } : null,
@@ -94,7 +111,7 @@ let lastTick = 0, lastDangerSfx = -9;
 // One revive per Endless run: the game freezes on the pop and offers it.
 let reviveUsed = false, reviveAt = -1, reviveOffer = false, reviveCells: number[] = [], reviveCause = '', reviveLeft = 0;
 let won = false; // owns the whole map: the game stops and celebrates
-let runLoop = 0, runPickups = 0, lifeStart = 0, runSurvive = 0, runDone: Chal[] = [];
+let runLoop = 0, runPickups = 0, lifeStart = 0, runSurvive = 0, runDone: Chal[] = [], runAch: string[] = [], tyrantKills = 0;
 
 // ---------- training: a guided first game ----------
 interface TStep { text: string; sub: () => string; enter?: () => void; done: () => boolean }
@@ -168,13 +185,16 @@ function finishTraining() {
 }
 function endTraining() { training = null; renderer.pointAt = null; $('coach').hidden = true; document.body.classList.remove('training'); }
 
-const bestKey = () => (kind === 'endless' ? mode : `${mode}-${kind}`) + (save.diff === 'normal' ? '' : `-${save.diff}`);
+const bestKey = () => (kind === 'endless' ? mode : `${mode}-${kind}`) + (save.diff === 'normal' ? '' : `-${save.diff}`) + (save.size === 'big' ? '-big' : '');
 const timed = () => !training && kind !== 'endless';
 const KIND_LABEL: Record<Kind, string> = { endless: 'Endless', blitz: 'Blitz 3:00', teams: 'Teams 3:00' };
 const bestAny = () => Math.max(0, ...Object.values(save.best));
-const COMET = 5, COMET_CHALS = 6;
-const skinOpen = (i: number) => i === COMET ? save.chals >= COMET_CHALS : bestAny() >= SKINS[i].unlock || (i === 4 && save.blitzWins > 0);
-const skinLock = (i: number) => i === COMET ? `Complete ${COMET_CHALS} daily challenges to unlock Comet (${Math.min(save.chals, COMET_CHALS)}/${COMET_CHALS} so far).` : i === 4 ? `Reach ${SKINS[i].unlock}% in any game, or win a Blitz round.` : `Reach ${SKINS[i].unlock}% of the map in any game to unlock ${SKINS[i].name}.`;
+const COMET = 5, COMET_CHALS = 6, CROWN = 6, SUN = 7, PRISM = 8;
+const has = (id: string) => save.ach.includes(id);
+const skinOpen = (i: number) => i === COMET ? save.chals >= COMET_CHALS : i === CROWN ? has('tyrant') : i === SUN ? has('conquer') : i === PRISM ? save.ach.length >= PRISM_AT
+  : bestAny() >= SKINS[i].unlock || (i === 4 && save.blitzWins > 0);
+const skinLock = (i: number) => i === CROWN ? 'Defeat the Tyrant yourself to unlock the Crown.' : i === SUN ? 'Own every hex of a map to unlock the Sun.'
+  : i === PRISM ? `Earn ${PRISM_AT} achievements to unlock Prism (${save.ach.length}/${PRISM_AT} so far).` : i === COMET ? `Complete ${COMET_CHALS} daily challenges to unlock Comet (${Math.min(save.chals, COMET_CHALS)}/${COMET_CHALS} so far).` : i === 4 ? `Reach ${SKINS[i].unlock}% in any game, or win a Blitz round.` : `Reach ${SKINS[i].unlock}% of the map in any game to unlock ${SKINS[i].name}.`;
 
 // ---------- daily challenges ----------
 let today: Chal[] = [];
@@ -202,6 +222,23 @@ function paintDaily() {
     (save.chals < COMET_CHALS ? `<div class="dn">Finish ${COMET_CHALS - save.chals} more to unlock the Comet orb.</div>` : '');
 }
 
+// ---------- achievements ----------
+function award(id: string) {
+  if (training || has(id) || !ACHS.some(a => a.id === id)) return;
+  const a = ACHS.find(x => x.id === id)!;
+  save.ach.push(id); persist(); runAch.push(a.name);
+  toast(`🏅 ${a.name}${a.reward ? ` · ${a.reward} unlocked!` : ''}`, 48); audio.sfxChallenge();
+  feed(`🏅 Achievement: <b>${a.name}</b>. ${a.text}.`);
+  if (save.ach.length === PRISM_AT) feed('✨ Prism orb unlocked!');
+}
+function paintGoals() {
+  $('goals-sum').textContent = `${save.ach.length} of ${ACHS.length} · ${save.tyrants || 0} Tyrant${save.tyrants === 1 ? '' : 's'} beaten`;
+  $('goals-list').innerHTML = ACHS.map(a => `<li class="${has(a.id) ? 'ok' : ''}"><span class="ck">${has(a.id) ? '🏅' : '◇'}</span><span class="tx"><b>${a.name}</b>${a.text}</span>${a.reward ? `<span class="rw">${a.reward}</span>` : ''}</li>`).join('') +
+    `<li class="${save.ach.length >= PRISM_AT ? 'ok' : ''}"><span class="ck">✨</span><span class="tx"><b>Collector</b>Earn any ${PRISM_AT} achievements</span><span class="rw">Prism orb</span></li>`;
+}
+$('goals-btn').addEventListener('click', () => { audio.sfxClick(); paintGoals(); show('goals'); });
+$('goals-close').addEventListener('click', () => { audio.sfxClick(); show('menu'); });
+
 function setRenderer(g: Game) {
   const r = new Renderer(canvas, g);
   r.camX = renderer.camX; r.camY = renderer.camY;
@@ -227,6 +264,10 @@ document.querySelectorAll<HTMLButtonElement>('#modes button').forEach(b => b.add
 }));
 document.querySelectorAll<HTMLButtonElement>('#diffs button').forEach(b => b.addEventListener('click', () => {
   save.diff = b.dataset.diff as Diff; persist(); audio.sfxClick(); paintMenu();
+}));
+document.querySelectorAll<HTMLButtonElement>('#sizes button').forEach(b => b.addEventListener('click', () => {
+  save.size = b.dataset.size as Size; persist(); audio.sfxClick(); paintMenu();
+  if (state === 'menu') { game = newGame(mode, false); setRenderer(game); spectate = null; }
 }));
 document.querySelectorAll<HTMLButtonElement>('#powers button').forEach(b => b.addEventListener('click', () => {
   save.powerups = b.dataset.power === 'on'; persist(); audio.sfxClick(); paintMenu();
@@ -303,8 +344,11 @@ function paintMenu() {
   paintSkins(performance.now() / 1000);
   if (!$('skin-hint').textContent) $('skin-hint').textContent = SKINS.some((_, i) => !skinOpen(i)) ? 'Tap a 🔒 style to see how to unlock it.' : '';
   document.querySelectorAll<HTMLButtonElement>('#diffs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.diff === save.diff)));
+  document.querySelectorAll<HTMLButtonElement>('#sizes button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.size === save.size)));
+  document.querySelectorAll<HTMLButtonElement>('#modes small').forEach((s, i) => { const m = (['chill', 'classic', 'frenzy'] as Mode[])[i]; s.textContent = `${mix(m).reduce((a, [, n]) => a + n, 0)} bots`; });
+  $('goals-btn').textContent = `🏅 Goals ${save.ach.length}/${ACHS.length}`;
   document.querySelectorAll<HTMLButtonElement>('#powers button').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.power === 'on') === save.powerups)));
-  $('setup-sum').textContent = `${MODES[mode].label} · ${MAPS[save.map].name} · ${KIND_LABEL[kind]}${save.diff !== 'normal' ? ` · ${DIFFS[save.diff].label}` : ''}${save.powerups ? '' : ' · No power-ups'}`;
+  $('setup-sum').textContent = `${MODES[mode].label} · ${save.size === 'big' ? 'Big ' : ''}${MAPS[save.map].name} · ${KIND_LABEL[kind]}${save.diff !== 'normal' ? ` · ${DIFFS[save.diff].label}` : ''}${save.powerups ? '' : ' · No power-ups'}`;
   const best = save.best[bestKey()];
   const sfx = kind === 'blitz' ? ' Blitz' : kind === 'teams' ? ' Teams' : '';
   $('best').textContent = best ? `Best in ${MODES[mode].label}${sfx}: ${fmtPct(best)}%${kind === 'teams' ? ' team share' : ' of the map'}` : kind === 'blitz' ? 'Own the most land when the clock hits zero.' : kind === 'teams' ? 'Team up and paint the map in your colour.' : 'Light up as much of the map as you can.';
@@ -320,7 +364,7 @@ $('music-btn').addEventListener('click', toggleMusic); $('music-btn2').addEventL
 $('sfx-btn').addEventListener('click', toggleSfx); $('sfx-btn2').addEventListener('click', toggleSfx);
 
 function show(id: string | null) {
-  for (const o of ['menu', 'setup', 'records', 'how', 'paused', 'over', 'trained']) $(o).hidden = o !== id;
+  for (const o of ['menu', 'setup', 'records', 'goals', 'how', 'paused', 'over', 'trained']) $(o).hidden = o !== id;
 }
 $('how-btn').addEventListener('click', () => { audio.sfxClick(); show('how'); });
 $('how-close').addEventListener('click', () => {
@@ -351,7 +395,7 @@ function start() {
   renderer.camX = game.you!.x; renderer.camY = game.you!.y; renderer.zoom = 1;
   spectate = null; state = 'play'; runStart = game.time; runBest = 0; runOver = false;
   topToastShown = false; milestones = new Set();
-  runLoop = 0; runPickups = 0; lifeStart = game.time; runSurvive = 0; runDone = []; ensureDay();
+  runLoop = 0; runPickups = 0; lifeStart = game.time; runSurvive = 0; runDone = []; runAch = []; tyrantKills = 0; ensureDay();
   blitzEnd = game.time + BLITZ_SECS; respawnAt = -1; deaths = 0; killTimes = []; slowmo = 0;
   won = false; reviveUsed = false; reviveAt = -1; reviveOffer = false; $('respawn').classList.remove('offer');
   $('timer').hidden = !timed(); $('respawn').hidden = true;
@@ -361,6 +405,7 @@ function start() {
   $('hud').hidden = false;
   show(null);
   feed(`🛡️ Shield on for ${game.opts.shield}s. Grab land fast!`);
+  if (game.opts.boss) feed(`👑 Hold ${game.opts.boss.at}% and the Tyrant comes for you.`);
 }
 
 function toMenu() {
@@ -398,6 +443,7 @@ function winMap() {
   won = true; renderer.miniAt = -1; runOver = true; deathAt = game.time; runBest = game.pct(game.you!);
   runSurvive = Math.max(runSurvive, game.time - lifeStart);
   audio.sfxMilestone(3); toast('👑 100%! The whole map is yours!', game.you!.hue);
+  award('conquer'); if (mode === 'frenzy') award('conquer-frenzy'); if (!reviveUsed) award('flawless'); if (save.diff === 'expert') award('conquer-expert');
   const run = runId;
   setTimeout(() => { if (run === runId) gameOver('👑 You own every hex!'); }, 2600);
 }
@@ -559,7 +605,9 @@ function handleEvents() {
         if (training) training.cut = true;
         killTimes = killTimes.filter(t => game.time - t < 6); killTimes.push(game.time);
         const streak = ['', '', 'Double cut!', 'Triple cut!'][killTimes.length] ?? 'Unstoppable!';
-        toast(streak || (e.cause === 'swallowed' ? `Swallowed ${v.name}!` : `Cut! ${v.name} popped`), v.hue);
+        if (killTimes.length >= 3) award('triple');
+        if (you!.kills >= 10) award('cuts10');
+        if (!v.boss) toast(streak || (e.cause === 'swallowed' ? `Swallowed ${v.name}!` : `Cut! ${v.name} popped`), v.hue);
         if (streak) renderer.burst(you!.x, you!.y, you!.hue, 50, 7, 80);
         feed(`${tag(k)} ${e.cause === 'swallowed' ? 'swallowed' : 'cut'} ${tag(v)}`);
       } else {
@@ -570,6 +618,30 @@ function handleEvents() {
       const v = game.players[e.id];
       renderer.burst(e.x, e.y, v.hue, 36, 5);
       if (v === game.you) reviveCells = e.cells;
+    } else if (e.type === 'boss') {
+      if (state === 'menu') continue;
+      const t = game.players[e.id], by = game.players[e.by];
+      if (e.what === 'arrive') {
+        renderer.shake = 10; audio.sfxDanger(); toast(e.hearts > (game.opts.boss?.hearts ?? 0) ? '👑 The Tyrant is back for the last stand!' : '👑 The Tyrant has come for your land!', 45);
+        feed(`👑 <b style="color:hsl(45 100% 70%)">The Tyrant</b> tore a base out of your land. Cut its trail ${e.hearts} times to beat it.`);
+        renderer.burst(t.x, t.y, 45, 60, 8, 70);
+      } else if (e.what === 'rage') { toast('👑 The Tyrant grows stronger!', 45); feed(`👑 The Tyrant gained a heart and speed: ${e.hearts} hearts left.`); audio.sfxDanger(); }
+      else if (e.what === 'hit') {
+        renderer.burst(t.x, t.y, 45, 30, 6, 80); renderer.shake = 7;
+        if (by === you) { audio.sfxKill(); toast(`💔 Tyrant hit! ${e.hearts} ${e.hearts === 1 ? 'heart' : 'hearts'} left`, 45); }
+        else feed(`💔 ${by === t ? 'The Tyrant tripped on its own trail' : `${tag(by)} hit the Tyrant`}: ${e.hearts} left`);
+      } else if (e.what === 'down') {
+        renderer.burst(t.x, t.y, 45, 90, 10, 80); renderer.shake = 14;
+        if (by === you) {
+          tyrantKills++; save.tyrants = (save.tyrants || 0) + 1; persist(); award('tyrant'); if (game.bossPhase === 4) award('tyrant-final');
+          audio.sfxMilestone(3); toast(game.bossPhase === 4 ? '👑 The Tyrant is gone for good!' : '👑 Tyrant defeated!', 45);
+        } else toast(by === t ? '👑 The Tyrant crashed out!' : `👑 ${by.name} took down the Tyrant!`, 45);
+        if (game.bossPhase === 2) feed(`👑 It will be back when you hold ${game.opts.boss!.again}%.`);
+      }
+    } else if (e.type === 'revolt') {
+      if (state === 'menu') continue;
+      toast('⚠ Last stand! Rebels rise from your land', 0); audio.sfxDanger();
+      feed('⚠ Rivals can now rise from inside your land. Hold on and finish it.');
     } else if (e.type === 'pickup') {
       const look = POWER_LOOK[e.kind];
       renderer.burst(e.x, e.y, look.hue, 18, 3, 75);
@@ -613,7 +685,9 @@ function gameOver(cause: string) {
     const mine = you.alive ? you.land : 0;
     place = 1 + game.players.filter(o => o !== you && o.alive && o.land > mine).length;
     if (place === 1) save.blitzWins++;
+    if (place === 1 && (save.diff === 'hard' || save.diff === 'expert')) award('blitz-hard');
   }
+  if (teams && place === 1 && mode === 'frenzy') award('teams-frenzy');
   // Local records: your own share of the map, best 10 games.
   const mineRec = teams || blitz ? mineNow : final;
   const rec: Rec = { n: you.name, p: Math.round(Math.max(mineRec, teams ? you.bestPct : 0) * 100) / 100, m: mode, k: kind, map: save.map, d: new Date().toISOString(), df: save.diff };
@@ -622,6 +696,7 @@ function gameOver(cause: string) {
   lastRec = recRank ? rec : null;
   persist();
   const fresh = [...runDone, ...creditChallenges(runStats((blitz || teams) && place === 1))];
+  if (save.chals >= 10) award('daily10');
   const unlocked = SKINS.filter((_, i) => !before[i] && skinOpen(i)).map(s => s.name);
   $('cause').textContent = cause;
   const ord = (n: number) => n + (['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] ?? 'th');
@@ -632,7 +707,7 @@ function gameOver(cause: string) {
   $('o-kills').textContent = String(you.kills);
   $('o-time').textContent = blitz ? String(deaths) : fmtTime(deathAt - runStart);
   ($('o-time').nextElementSibling as HTMLElement).textContent = blitz ? 'Pops' : won ? 'Time' : 'Survived';
-  $('o-best').textContent = (fresh.length ? `✓ ${fresh.length === 1 ? 'Challenge' : `${fresh.length} challenges`} done: ${fresh.map(c => c.text).join(', ')}. ` : '') + (unlocked.length ? `✨ New orb style: ${unlocked.join(', ')}! ` : '') +
+  $('o-best').textContent = (runAch.length ? `🏅 ${runAch.join(', ')}! ` : '') + (tyrantKills ? `👑 Tyrant beaten${tyrantKills > 1 ? ` ×${tyrantKills}` : ''}. ` : '') + (fresh.length ? `✓ ${fresh.length === 1 ? 'Challenge' : `${fresh.length} challenges`} done: ${fresh.map(c => c.text).join(', ')}. ` : '') + (unlocked.length ? `✨ New orb style: ${unlocked.join(', ')}! ` : '') +
     (recRank === 1 && save.records.length > 1 ? '🏆 Your best game ever! ' : recRank && recRank <= 3 && save.records.length > 3 ? `#${recRank} in your records! ` : '') +
     (record && prev > 0 ? `New best in ${label}!` : record ? `First score in ${label}. Beat it!` : `Best in ${label}: ${fmtPct(prev)}%`);
   $('respawn').hidden = true;
@@ -707,6 +782,11 @@ function frame(now: number) {
     }
   }
   renderer.threats = threats.slice(0, 3);
+  const ty = game.tyrant;
+  renderer.bossId = ty?.alive && state !== 'menu' ? ty.id : null;
+  const bb = $('bossbar'), bh = ty?.alive && state !== 'menu' && ty.boss ? `👑 Tyrant <span>${'♥'.repeat(ty.boss.hearts)}<i>${'♥'.repeat(Math.max(0, ty.boss.max - ty.boss.hearts))}</i></span>${game.shielded(ty) ? ' <em>shielded</em>' : ''}` : '';
+  if (bb.innerHTML !== bh) bb.innerHTML = bh;
+  bb.hidden = !bh;
   if (danger && game.time - lastDangerSfx > 1.2) { lastDangerSfx = game.time; audio.sfxDanger(); }
   renderer.danger += (danger - renderer.danger) * Math.min(1, dt * 6);
   if (you && state !== 'menu') {
@@ -739,6 +819,10 @@ function frame(now: number) {
     // Milestones
     if (you.alive && state === 'play') {
       const pc = game.pct(you);
+      if (pc >= 50 && mode === 'frenzy') award('half-frenzy');
+      if (pc >= 25 && save.size === 'big') award('big');
+      if (runLoop >= 300) award('loop300');
+      if (save.diff === 'expert' && game.time - lifeStart >= 180) award('expert3');
       for (const m of [10, 25, 50, 75]) if (pc >= m && !milestones.has(m)) { milestones.add(m); toast(`${m}% lit!`, you.hue); audio.sfxMilestone([10, 25, 50, 75].indexOf(m)); }
       const r = game.ranking();
       if (!topToastShown && r[0] === you && game.time - runStart > 5 && r.length > 1 && you.land > r[1].land) { topToastShown = true; toast('#1 on the board!', you.hue); }
