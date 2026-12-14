@@ -21,7 +21,7 @@ for (const [name, w, h, touch] of [['phone', 375, 812, true], ['desk', 1366, 768
     await shot('1menu');
     await p.click('#setup-btn'); await p.waitForTimeout(300); await shot('2setup'); await p.click('#setup-done');
     await p.click('#play'); await p.waitForTimeout(800);
-    await p.evaluate(() => { const g = __hex.game; g.you.shieldUntil = g.time + 600; }); // the test player stays safe while we look around
+    await p.evaluate(() => { const g = __hex.game; g.you.shieldUntil = g.time + 600; window.__pops = []; const k = g.kill.bind(g); g.kill = (v, by, c) => { if (v === g.you) __pops.push(c + ' by ' + by.name + ' at ' + g.time.toFixed(1)); return k(v, by, c); }; }); // the test player stays safe while we look around
     const r = { menu };
     // Steer a bit for real, then hand the player a big share so the Tyrant comes.
     for (const k of ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp']) { await p.keyboard.down(k); await p.waitForTimeout(450); await p.keyboard.up(k); }
@@ -31,6 +31,7 @@ for (const [name, w, h, touch] of [['phone', 375, 812, true], ['desk', 1366, 768
       y.shieldUntil = g.time + 600; // keep the test player alive while we look around
     }, share);
     await give(0.42); await p.waitForTimeout(1500);
+    r.popsEarly = await p.evaluate(() => window.__pops.slice());
     r.arrive = await p.evaluate(() => { const t = __hex.game.tyrant; return t && { alive: t.alive, hearts: t.boss.hearts, land: t.land, bar: document.getElementById('bossbar').textContent }; });
     await shot('3tyrant');
     // Cut it until it's down.
@@ -55,6 +56,7 @@ for (const [name, w, h, touch] of [['phone', 375, 812, true], ['desk', 1366, 768
     await p.click('#goals-close'); await p.click('#setup-btn'); await p.waitForTimeout(300); await shot('8skins');
     await p.reload(); await p.waitForTimeout(800);
     r.saved = await p.evaluate(() => { const s = JSON.parse(localStorage.getItem('hexlume.v1')); return { ach: s.ach.length, tyrants: s.tyrants, diff: s.diff, skin: s.skin, best: s.best, records: s.records.length, chals: s.chals }; });
+    r.pops = await p.evaluate(() => window.__pops || 'reloaded');
     r.scroll = await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
     console.log(name, which, JSON.stringify(r), 'errors:', errs.join(' | ') || 'none');
     await cx.close();
