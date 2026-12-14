@@ -21,6 +21,7 @@ for (const [name, w, h, touch] of [['phone', 375, 812, true], ['desk', 1366, 768
     await shot('1menu');
     await p.click('#setup-btn'); await p.waitForTimeout(300); await shot('2setup'); await p.click('#setup-done');
     await p.click('#play'); await p.waitForTimeout(800);
+    await p.evaluate(() => { const g = __hex.game; g.you.shieldUntil = g.time + 600; }); // the test player stays safe while we look around
     const r = { menu };
     // Steer a bit for real, then hand the player a big share so the Tyrant comes.
     for (const k of ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp']) { await p.keyboard.down(k); await p.waitForTimeout(450); await p.keyboard.up(k); }
@@ -37,12 +38,12 @@ for (const [name, w, h, touch] of [['phone', 375, 812, true], ['desk', 1366, 768
     r.down = await p.evaluate(() => ({ phase: __hex.game.bossPhase, ach: __hex.save.ach.slice(), tyrants: __hex.save.tyrants }));
     await shot('4beaten');
     await give(0.85); await p.waitForTimeout(1500);
-    r.last = await p.evaluate(() => ({ phase: __hex.game.bossPhase, hearts: __hex.game.tyrant.boss.hearts, revolt: __hex.game.revoltLeft }));
+    r.last = await p.evaluate(() => ({ phase: __hex.game.bossPhase, hearts: __hex.game.tyrant?.boss?.hearts, revolt: __hex.game.revoltLeft, alive: __hex.game.you.alive, state: __hex.state }));
     await shot('5laststand');
     // Finish it: beat the Tyrant again, clear the bots, own everything.
     await p.evaluate(() => {
       const g = __hex.game, y = g.you, t = g.tyrant;
-      while (t.alive) { t.shieldUntil = 0; g.kill(t, y, 'cut'); }
+      while (t && t.alive) { t.shieldUntil = 0; g.kill(t, y, 'cut'); }
       g.revoltLeft = 0; g.opts.respawn = false;
       for (const o of g.players) if (o !== y && o.alive) g.kill(o, y, 'cut');
       for (const c of g.g.cells) if (g.trailOf[c] < 0) g.setOwner(c, y.id);
