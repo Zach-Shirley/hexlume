@@ -35,13 +35,19 @@ export interface Player {
   shieldUntil: number;
   respawnAt: number;
   brain: BotBrain | null;
+  boss: Boss | null; // the Tyrant: has hearts, and never respawns on its own
+  rooted: boolean; // planted inside the human's land (the Tyrant, rebels): enclosing it doesn't swallow it, only a cut does
 }
+/** The Tyrant's state. Each cut costs a heart instead of its life, until the last one. */
+export interface Boss { hearts: number; max: number; level: number }
 
 export type GameEvent =
   | { type: 'capture'; id: number; cells: number[] }
   | { type: 'kill'; killer: number; victim: number; cause: Cause }
   | { type: 'death'; id: number; cells: number[]; x: number; y: number }
-  | { type: 'pickup'; id: number; kind: PowerKind; x: number; y: number };
+  | { type: 'pickup'; id: number; kind: PowerKind; x: number; y: number }
+  | { type: 'boss'; what: 'arrive' | 'hit' | 'down' | 'rage'; id: number; by: number; hearts: number }
+  | { type: 'revolt' };
 
 export type PowerKind = 'boost' | 'guard' | 'burst';
 export interface Pickup { kind: PowerKind; x: number; y: number; cell: number; born: number }
@@ -65,6 +71,10 @@ export interface GameOptions {
   caution?: number; // multiplies every bot's caution (difficulty)
   pickupCap?: number; // how many power-ups to keep lying around (default scales with player count)
   turnYou?: number; // radians per second for the human (default TURN_YOU)
+  /** Endless end-game. The Tyrant arrives once the human holds `at`% and comes back stronger at `again`%. */
+  boss?: { at: number; again: number; hearts: number; speed: number } | null;
+  /** The last stand: from `at`% rebels can rise out of the human's land, `budget` of them, keeping at least `floor` bots in play. */
+  revolt?: { at: number; budget: number; floor: number } | null;
 }
 
 export function mulberry32(seed: number) {
@@ -124,11 +134,94 @@ export class Game {
       skin: isBot ? Math.floor(this.rng() * 5) : this.opts.player?.skin ?? 0,
       x: 0, y: 0, heading: 0, target: null, speedMul: isBot ? this.opts.botSpeed ?? 0.96 : 1,
       cell: -1, trail: [], path: [], land: 0, kills: 0, bestPct: 0, bornAt: 0, respawnAt: 0, boostUntil: 0, shieldUntil: 0,
-      brain: personality ? makeBrain(personality, this.rng) : null,
+      brain: personality ? makeBrain(personality, this.rng) : null, boss: null, rooted: false,
     };
     this.players.push(p);
     this.spawn(p, !isBot);
     return p;
+  }
+
+  // ---------- the end-game: the Tyrant and the last stand ----------
+  tyrant: Player | null = null;
+  bossPhase = 0; // 0 not yet, 1 first visit, 2 beaten once, 3 back for the last stand, 4 beaten for good
+  revoltLeft = -1; // rebels still to rise; -1 until the last stand starts
+  /** The human's share, counting teammates (Endless has none). */
+  private yourPct() { const y = this.you; return y && y.alive ? this.pct(y) : 0; }
+
+  private stepEndgame() {
+    const o = this.opts.boss, y = this.you;
+    if (!y || !y.alive) return;
+    const pc = this.yourPct();
+    if (o) {
+      if (this.bossPhase === 0 && pc >= o.at) { if (this.summon(o.hearts, 0)) this.bossPhase = 1; }
+      else if (this.bossPhase === 2 && pc >= o.again) { if (this.summon(o.hearts + 1, 1)) this.bossPhase = 3; }
+      else if (this.bossPhase === 1 && pc >= o.again && this.tyrant?.alive) {
+        // Never beaten: it gets angrier instead.
+        const t = this.tyrant, b = t.boss!;
+        b.level = 1; b.max++; b.hearts++; t.speedMul *= 1.05; this.bossPhase = 3;
+        this.events.push({ type: 'boss', what: 'rage', id: t.id, by: -1, hearts: b.hearts });
+      }
+    }
+    const r = this.opts.revolt;
+    if (r && this.revoltLeft < 0 && pc >= r.at) { this.revoltLeft = r.budget; this.events.push({ type: 'revolt' }); }
+  }
+
+  /** A spot inside the human's land, well away from them and their trail. */
+  private carveSpot(minD: number, rad: number): number {
+    const g = this.g, y = this.you!;
+    let best = -1, bs = -Infinity;
+    for (let t = 0; t < 80; t++) {
+      const c = g.cells[Math.floor(this.rng() * g.cells.length)];
+      if (this.owner[c] !== y.id) continue;
+      const d = Math.hypot(g.cx[c] - y.x, g.cy[c] - y.y);
+      if (d < minD) continue;
+      if (y.trail.some(n => Math.hypot(g.cx[n] - g.cx[c], g.cy[n] - g.cy[c]) < rad + 4)) continue;
+      const near = disk(g, c, rad);
+      if (near.some(n => this.trailOf[n] !== -1)) continue;
+      const s = near.length - d * 0.05 + this.rng() * 4;
+      if (s > bs) { bs = s; best = c; }
+    }
+    return best;
+  }
+  private plant(p: Player, c: number, rad: number) {
+    const g = this.g;
+    for (const n of disk(g, c, rad)) if (this.trailOf[n] === -1) this.setOwner(n, p.id);
+    p.x = g.cx[c]; p.y = g.cy[c]; p.cell = c; p.trail = []; p.path = []; p.alive = true; p.bornAt = this.time;
+    p.boostUntil = 0; p.shieldUntil = 0; p.target = null; p.rooted = true;
+    p.heading = Math.atan2(this.you!.y - p.y, this.you!.x - p.x);
+    if (p.brain) p.brain.state = 'home';
+  }
+
+  /** The Tyrant tears a base out of the human's land and comes for them. */
+  summon(hearts: number, level: number): boolean {
+    const o = this.opts.boss!, c = this.carveSpot(16, 3);
+    if (c < 0) return false;
+    let t = this.tyrant;
+    if (!t) {
+      t = this.tyrant = {
+        id: this.players.length, name: 'Tyrant', hue: 45, color: hsl(45), isBot: true, team: -1, alive: false, skin: -1,
+        x: 0, y: 0, heading: 0, target: null, speedMul: 1, cell: -1, trail: [], path: [], land: 0, kills: 0, bestPct: 0,
+        bornAt: 0, respawnAt: Infinity, boostUntil: 0, shieldUntil: 0, brain: makeBrain('hunter', this.rng), boss: null, rooted: false,
+      };
+      this.players.push(t);
+    }
+    t.boss = { hearts, max: hearts, level };
+    t.brain!.t = { leg: [6, 12], caution: 0.95, hunt: 1, huntRange: 40, maxTrail: 34 };
+    t.speedMul = (this.opts.botSpeed ?? 0.96) * o.speed * (1 + 0.05 * level);
+    t.respawnAt = Infinity;
+    this.plant(t, c, 3);
+    this.events.push({ type: 'boss', what: 'arrive', id: t.id, by: -1, hearts });
+    return true;
+  }
+
+  /** In the last stand a rebel can rise out of the human's land when there's no open ground left. */
+  private rebel(p: Player): boolean {
+    if (this.revoltLeft <= 0 || !this.you?.alive) return false;
+    const c = this.carveSpot(18, 1);
+    if (c < 0) return false;
+    this.revoltLeft--;
+    this.plant(p, c, 1);
+    return true;
   }
 
   /** Find an empty spot and give the player a small hexagon of land. */
@@ -166,7 +259,7 @@ export class Game {
       this.setOwner(n, p.id);
     }
     p.x = g.cx[best]; p.y = g.cy[best];
-    p.cell = best; p.trail = []; p.path = []; p.alive = true; p.bornAt = this.time;
+    p.cell = best; p.trail = []; p.path = []; p.alive = true; p.bornAt = this.time; p.rooted = false;
     p.boostUntil = 0; p.shieldUntil = 0;
     p.heading = this.rng() * Math.PI * 2; p.target = null;
     if (p.brain) p.brain.state = 'home';
@@ -201,15 +294,16 @@ export class Game {
   step(dt: number) {
     this.time += dt;
     let alive = 0;
-    for (const p of this.players) if (p.isBot && p.alive) alive++;
+    for (const p of this.players) if (p.isBot && !p.boss && p.alive) alive++;
     for (const p of this.players) {
       if (!p.alive) {
-        if (p.isBot && this.opts.respawn !== false && this.time >= p.respawnAt && this.time >= this.nextBot && alive < this.botCap()) { if (this.respawnBot(p)) alive++; }
+        if (p.isBot && !p.boss && this.opts.respawn !== false && this.time >= p.respawnAt && this.time >= this.nextBot && alive < this.botCap()) { if (this.respawnBot(p)) alive++; }
         continue;
       }
       if (p.brain) botThink(this, p, dt);
       this.move(p, dt);
     }
+    if (this.opts.boss || this.opts.revolt) this.stepEndgame();
     if (this.opts.powerups) this.stepPickups();
     for (const p of this.players) if (p.alive) p.bestPct = Math.max(p.bestPct, this.pct(p));
   }
@@ -219,15 +313,16 @@ export class Game {
   /** How many bots the map has room for: the arena's full count, shrinking with the share its biggest landowner holds. */
   botCap(): number {
     let all = 0, top: Player | null = null;
-    for (const p of this.players) { if (p.isBot) all++; if (p.alive && (!top || p.land > top.land)) top = p; }
+    for (const p of this.players) { if (p.isBot && !p.boss) all++; if (p.alive && (!top || p.land > top.land)) top = p; }
     if (!top || top.team >= 0) return all; // teams stay even
     const room = 1 - top.land / this.total;
-    return top.isBot ? 1 + Math.max(1, Math.round((all - 1) * room)) : Math.max(1, Math.round(all * room));
+    const cap = top.isBot ? 1 + Math.max(1, Math.round((all - 1) * room)) : Math.max(1, Math.round(all * room));
+    return this.revoltLeft >= 0 ? Math.max(cap, Math.min(all, this.opts.revolt!.floor)) : cap;
   }
 
   private respawnBot(p: Player): boolean {
     this.nextBot = this.time + 1; // one at a time
-    if (!this.spawn(p, false, true)) return false;
+    if (!this.spawn(p, false, true) && !this.rebel(p)) return false;
     // A fresh bot takes the slot, sometimes with a new name.
     if (this.spareNames.length && this.rng() < 0.6) {
       const s = this.spareNames.shift()!;
@@ -335,7 +430,7 @@ export class Game {
     }
     for (const c of g.cells) {
       if (seen[c] || this.owner[c] === id) continue;
-      if (this.owner[c] >= 0 && this.ally(this.players[this.owner[c]], p)) continue;
+      if (this.owner[c] >= 0 && (this.ally(this.players[this.owner[c]], p) || this.players[this.owner[c]].rooted)) continue;
       this.setOwner(c, id); gained.push(c);
     }
     this.events.push({ type: 'capture', id, cells: gained });
@@ -344,6 +439,19 @@ export class Game {
 
   kill(victim: Player, killer: Player, cause: Cause) {
     if (!victim.alive) return;
+    const b = victim.boss;
+    if (b && b.hearts > 1) {
+      // A cut costs the Tyrant a heart and its trail, then it's untouchable for a moment.
+      // Swallowing its whole base costs a heart too: it tears a new one out of your land somewhere else.
+      b.hearts--;
+      for (const c of victim.trail) if (this.trailOf[c] === victim.id) this.trailOf[c] = -1;
+      victim.trail = []; victim.path = [];
+      if (cause === 'swallowed') { const c = this.carveSpot(12, 2); if (c >= 0) this.plant(victim, c, 2); else this.setOwner(victim.cell, victim.id); }
+      victim.shieldUntil = this.time + 3;
+      if (victim.brain) victim.brain.state = 'return';
+      this.events.push({ type: 'boss', what: 'hit', id: victim.id, by: killer.id, hearts: b.hearts });
+      return;
+    }
     victim.alive = false;
     for (const c of victim.trail) if (this.trailOf[c] === victim.id) this.trailOf[c] = -1;
     victim.trail = []; victim.path = [];
@@ -351,6 +459,11 @@ export class Game {
     for (const c of this.g.cells) if (this.owner[c] === victim.id) { this.setOwner(c, -1); freed.push(c); }
     victim.respawnAt = this.time + 2.5 + this.rng() * 2;
     if (killer !== victim) killer.kills++;
+    if (b) {
+      b.hearts = 0; victim.respawnAt = Infinity;
+      this.bossPhase = this.bossPhase >= 3 ? 4 : 2;
+      this.events.push({ type: 'boss', what: 'down', id: victim.id, by: killer.id, hearts: 0 });
+    }
     this.events.push({ type: 'kill', killer: killer.id, victim: victim.id, cause });
     this.events.push({ type: 'death', id: victim.id, cells: freed, x: victim.x, y: victim.y });
   }

@@ -75,7 +75,7 @@ function findPrey(game: Game, p: Player, range: number): number {
   const g = game.g; let best = -1, bd = range;
   for (const o of game.players) {
     if (o === p || !o.alive || o.trail.length < 3 || game.ally(o, p)) continue;
-    if (!o.isBot && (game.time - o.bornAt < (game.opts.youGrace ?? 8) || game.rng() > (game.opts.huntYou ?? 1))) continue;
+    if (p.boss ? o !== game.you : !o.isBot && (game.time - o.bornAt < (game.opts.youGrace ?? 8) || game.rng() > (game.opts.huntYou ?? 1))) continue; // the Tyrant only wants the human
     for (const c of o.trail) {
       if (game.trailOf[c] !== o.id) continue; // counted in their loop, but someone else's line
       const d = Math.hypot(g.cx[c] - p.x, g.cy[c] - p.y);
@@ -126,6 +126,8 @@ export function botThink(game: Game, p: Player, dt: number) {
       b.state = 'home';
       const c = centroid(game, p);
       b.exitHeading = Math.atan2(c[1] - p.y, c[0] - p.x) + (game.rng() - 0.5) * 1.4;
+      const y = game.you;
+      if (p.boss && y?.alive) b.exitHeading = Math.atan2(y.y - p.y, y.x - p.x) + (game.rng() - 0.5) * 0.8; // the Tyrant carves toward you
     }
     b.desired = b.exitHeading;
     const k = nearPickup(game, p, 7);

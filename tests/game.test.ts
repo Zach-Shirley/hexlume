@@ -318,3 +318,44 @@ describe('winning', () => {
     g.setOwner(g.g.cells[0], g.you!.id); expect(g.conquered()).toBe(true);
   });
 });
+
+describe('the Tyrant and the last stand', () => {
+  const big = (extra = {}) => {
+    const g = new Game({ radius: 14, seed: 3, player: { name: 'You', hue: 0 }, bots: [{ name: 'B', hue: 90, personality: 'builder' }], boss: { at: 40, again: 80, hearts: 2, speed: 1 }, revolt: { at: 80, budget: 2, floor: 2 }, ...extra });
+    const y = g.you!;
+    const own = (share: number) => { const order = g.g.cells.slice().sort((a, b) => Math.hypot(g.g.cx[a], g.g.cy[a]) - Math.hypot(g.g.cx[b], g.g.cy[b])); for (const c of order.slice(0, Math.round(order.length * share))) g.setOwner(c, y.id); };
+    y.x = y.y = 0; y.cell = cellAt(g.g, 0, 0);
+    return { g, y, own };
+  };
+  it('arrives once you hold enough, carved out of your land', () => {
+    const { g, y, own } = big(); own(0.3); g.step(1 / 60); expect(g.tyrant).toBe(null);
+    own(0.6); const before = y.land; g.step(1 / 60);
+    const t = g.tyrant!; expect(t.alive).toBe(true); expect(t.boss!.hearts).toBe(2); expect(t.land).toBeGreaterThan(20); expect(y.land).toBeLessThan(before);
+    expect(Math.hypot(t.x - y.x, t.y - y.y)).toBeGreaterThan(15);
+  });
+  it('a cut costs a heart; the last one beats it, and it comes back stronger for the last stand', () => {
+    const { g, y, own } = big(); own(0.6); g.step(1 / 60); const t = g.tyrant!;
+    g.kill(t, y, 'cut'); expect(t.alive).toBe(true); expect(t.boss!.hearts).toBe(1); expect(g.shielded(t)).toBe(true);
+    g.kill(t, y, 'cut'); expect(t.alive).toBe(false); expect(g.bossPhase).toBe(2); expect(t.land).toBe(0);
+    for (let i = 0; i < 600; i++) g.step(1 / 60); expect(t.alive).toBe(false); // no respawn on its own
+    own(0.9); g.step(1 / 60); expect(t.alive).toBe(true); expect(t.boss!.max).toBe(3); expect(g.bossPhase).toBe(3);
+    const ev = g.events.filter(e => e.type === 'boss').map(e => (e as { what: string }).what); expect(ev).toContain('arrive');
+  });
+  it('closing a loop round its base doesn\'t swallow it: only cuts count', () => {
+    const { g, y, own } = big(); own(0.6); g.step(1 / 60); const t = g.tyrant!, land = t.land;
+    g.capture(y); expect(t.alive).toBe(true); expect(t.land).toBe(land); expect(t.boss!.hearts).toBe(2);
+  });
+  it('the human can\'t own every hex while the Tyrant holds land', () => {
+    const { g, y, own } = big(); own(1); for (const p of g.players) if (p !== y) g.kill(p, p, 'self'); g.step(1 / 60);
+    expect(g.tyrant?.alive).toBe(true); expect(g.conquered()).toBe(false);
+  });
+  it('in the last stand rebels rise from your land, but only so many', () => {
+    const { g, y, own } = big({ boss: null }); own(1); const b = g.players[1]; g.kill(b, b, 'self');
+    for (let i = 0; i < 60 * 8; i++) g.step(1 / 60);
+    expect(g.revoltLeft).toBe(1); expect(b.alive).toBe(true); expect(b.land).toBeGreaterThan(0);
+    expect(Math.hypot(b.x - y.x, b.y - y.y)).toBeGreaterThan(17);
+  });
+  it('older games without an end-game never summon anything', () => {
+    const { g, own } = big({ boss: null, revolt: null }); own(1); for (let i = 0; i < 300; i++) g.step(1 / 60); expect(g.tyrant).toBe(null); expect(g.revoltLeft).toBe(-1);
+  });
+});
