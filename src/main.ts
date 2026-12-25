@@ -457,6 +457,17 @@ function endRun() {
 function pause() { if (state !== 'play' || reviveOffer) return; state = 'paused'; show('paused'); }
 function resume() { if (state !== 'paused') return; state = 'play'; show(null); last = performance.now(); }
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+// on a computer, a round pauses when the window loses focus or the cursor leaves it (say, onto another monitor)
+const hasMouse = matchMedia('(any-pointer: fine)').matches;
+const pauseAway = () => { if (hasMouse) pause(); };
+window.addEventListener('blur', pauseAway);
+document.documentElement.addEventListener('mouseleave', pauseAway);
+// full screen: a button on the menu and pause card where the browser allows it; leaving full screen pauses
+const fsBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('.fs-btn'));
+const paintFs = () => { for (const b of fsBtns) { b.hidden = !document.fullscreenEnabled; b.textContent = document.fullscreenElement ? '⛶ Leave full screen' : '⛶ Full screen'; } };
+for (const b of fsBtns) b.onclick = () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); b.blur(); };
+document.addEventListener('fullscreenchange', () => { paintFs(); if (!document.fullscreenElement) pause(); });
+paintFs();
 
 // ---------- input ----------
 const keys = new Set<string>();
