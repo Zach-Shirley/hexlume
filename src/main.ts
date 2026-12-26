@@ -379,7 +379,14 @@ $('trained-menu').addEventListener('click', () => toMenu());
 $('again').addEventListener('click', () => start());
 $('to-menu').addEventListener('click', () => toMenu());
 $('resume').addEventListener('click', () => resume());
-$('quit').addEventListener('click', () => toMenu());
+$('quit').addEventListener('click', () => {
+  // Leaving an Endless run still counts its best share. Unfinished rounds don't count.
+  if (state === 'paused' && !training && (kind === 'endless' || won)) {
+    if (!runOver) { runOver = true; deathAt = game.time; }
+    gameOver('You left the arena.');
+  }
+  toMenu();
+});
 $('pause').addEventListener('click', () => pause());
 
 let pendingStart = false;
@@ -756,7 +763,7 @@ function frame(now: number) {
     }
   }
   if (reviveOffer) {
-    reviveLeft -= rawDt; // frames stop while the tab is hidden, so the countdown waits too
+    if (!hasMouse || document.hasFocus()) reviveLeft -= rawDt; // it waits while you are in another tab or window
     const s = Math.ceil(reviveLeft);
     const sm = $('respawn').querySelector('small'); if (sm) sm.textContent = `Run ends in ${Math.max(1, s)}…`;
     if (reviveLeft <= 0) endRun();
