@@ -1,7 +1,7 @@
 import './style.css';
-import { Game, BotSpec, Player, Cause } from './game';
+import { Game, BotSpec, Player, Cause, BEACONS } from './game';
 import type { Personality } from './bot';
-import { Renderer, SKINS, drawOrb, POWER_LOOK } from './render';
+import { Renderer, SKINS, drawOrb, POWER_LOOK, BEACON_LOOK } from './render';
 import { MAPS, MapId, makeGrid, cellAt } from './hex';
 import * as audio from './audio';
 import { ACHS, PRISM_AT } from './achievements';
@@ -38,7 +38,7 @@ const canvas = $<HTMLCanvasElement>('scene');
 
 // ---------- saved settings ----------
 interface Rec { n: string; p: number; m: Mode; k: Kind; map: MapId; d: string; df?: Diff }
-interface Save { size: Size; ach: string[]; tyrants: number; diff: Diff; powerups: boolean; records: Rec[]; name: string; hue: number; mode: Mode; kind: Kind; map: MapId; skin: number; best: Record<string, number>; blitzWins: number; music: boolean; sfx: boolean; seenHow: boolean; trained: boolean; daily: { day: string; best: Record<string, number>; done: string[] }; chals: number }
+interface Save { size: Size; ach: string[]; tyrants: number; diff: Diff; powerups: boolean; records: Rec[]; name: string; hue: number; mode: Mode; kind: Kind; map: MapId; skin: number; best: Record<string, number>; blitzWins: number; music: boolean; sfx: boolean; seenHow: boolean; seenBeacon?: boolean; trained: boolean; daily: { day: string; best: Record<string, number>; done: string[] }; chals: number }
 const KEY = 'hexlume.v1';
 const save: Save = { size: 'normal', ach: [], tyrants: 0, diff: 'normal', powerups: true, records: [], name: '', hue: 350, mode: 'classic', kind: 'endless', map: 'hive', skin: 0, best: {}, blitzWins: 0, music: true, sfx: true, seenHow: false, trained: false, daily: { day: '', best: {}, done: [] }, chals: 0 };
 try { Object.assign(save, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* fresh save */ }
@@ -88,10 +88,10 @@ function newGame(mode: Mode, withPlayer: boolean): Game {
   const { bots, spare } = makeBots(mode, withPlayer ? save.hue : null, teams);
   const end = withPlayer && kind === 'endless' ? m.end : undefined;
   const g = new Game({
-    radius: radius(mode), map: save.map, bots, powerups: save.powerups,
+    radius: radius(mode), map: save.map, bots, powerups: save.powerups, beacons: save.powerups,
     boss: end && { ...end.boss, hearts: Math.max(1, end.boss.hearts + HEARTS[save.diff]) }, revolt: end?.revolt,
     botSpeed: m.speed * D.speed, botThink: m.think * D.think, huntYou: Math.min(1, m.huntYou * D.hunt),
-    youGrace: m.grace * D.grace, shield: Math.round(m.shield * D.grace), caution: D.caution,
+    youGrace: m.grace * D.grace, shield: Math.round(m.shield * D.grace) + (withPlayer && !save.seenHow ? 10 : 0), caution: D.caution,
     player: withPlayer ? { name: save.name.trim() || 'You', hue: save.hue, skin: save.skin, team: teams ? 0 : -1 } : null,
   });
   g.setSpareNames(spare);
@@ -183,7 +183,46 @@ function finishTraining() {
   $('coach').hidden = true;
   show('trained');
 }
-function endTraining() { training = null; renderer.pointAt = null; $('coach').hidden = true; document.body.classList.remove('training'); }
+
+// ---------- the first real game: a short guide that never stops play ----------
+let guide: { list: TStep[]; step: number; at: number } | null = null;
+let looped = false, beaconGot = false;
+const GUIDE: TStep[] = [
+  STEPS[0],
+  { ...STEPS[1], enter: () => { looped = false; }, done: () => looped },
+  { text: 'Fly over a beacon, then get home', sub: () => 'Hold its hex and its power is yours.', done: () => beaconGot },
+  { text: 'Touch a rival\'s trail to pop them', sub: () => 'And don\'t let them touch yours!', done: () => !!guide && game.time - guide.at > 6 },
+];
+function startGuide() {
+  guide = null; looped = beaconGot = false;
+  const list = !save.seenHow ? GUIDE.filter((_, i) => i !== 2 || game.beacons.length) : !save.seenBeacon && game.beacons.length ? [GUIDE[2]] : [];
+  if (list.length) guide = { list, step: 0, at: game.time };
+  game.learning = !!guide && !save.seenHow;
+  document.body.classList.toggle('guided', !!guide);
+  paintGuide();
+}
+function endGuide() { if (!guide) return; guide = null; $('coach').hidden = true; document.body.classList.remove('guided'); }
+function paintGuide() {
+  const c = $('coach');
+  if (!guide) { c.hidden = true; return; }
+  const st = guide.list[guide.step];
+  c.hidden = false;
+  $('coach-step').textContent = guide.list.length > 1 ? `${guide.step + 1}/${guide.list.length}` : '✦';
+  $('coach-text').textContent = st.text; $('coach-sub').textContent = st.sub();
+  c.classList.remove('pop'); void c.offsetWidth; c.classList.add('pop');
+}
+function stepGuide() {
+  if (!guide || state !== 'play' || !game.you?.alive) return;
+  const st = guide.list[guide.step];
+  if (st === GUIDE[2] && game.time - guide.at > 45) beaconGot = true; // they've had the hint; don't leave it up all game
+  if (!st.done() || game.time - guide.at < 0.6) return;
+  if (st === GUIDE[1]) { save.seenHow = true; persist(); game.learning = false; }
+  if (st === GUIDE[2]) { save.seenBeacon = true; persist(); }
+  audio.sfxStep(); guide.step++; guide.at = game.time;
+  if (guide.step >= guide.list.length) { endGuide(); return; }
+  guide.list[guide.step].enter?.(); paintGuide();
+}
+function endTraining() { endGuide(); training = null; renderer.pointAt = null; $('coach').hidden = true; document.body.classList.remove('training'); }
 
 const bestKey = () => (kind === 'endless' ? mode : `${mode}-${kind}`) + (save.diff === 'normal' ? '' : `-${save.diff}`) + (save.size === 'big' ? '-big' : '');
 const timed = () => !training && kind !== 'endless';
@@ -369,10 +408,10 @@ function show(id: string | null) {
 $('how-btn').addEventListener('click', () => { audio.sfxClick(); show('how'); });
 $('how-close').addEventListener('click', () => {
   audio.sfxClick(); save.seenHow = true; persist();
-  if (pendingStart) { pendingStart = false; start(); } else show('menu');
+  show('menu');
 });
 $('play').addEventListener('click', () => start());
-$('train-btn').addEventListener('click', () => { audio.sfxClick(); save.seenHow = true; persist(); pendingStart = false; startTraining(); });
+$('train-btn').addEventListener('click', () => { audio.sfxClick(); save.seenHow = true; persist(); startTraining(); });
 $('menu-train').addEventListener('click', () => { audio.sfxClick(); startTraining(); });
 $('trained-play').addEventListener('click', () => start());
 $('trained-menu').addEventListener('click', () => toMenu());
@@ -389,12 +428,11 @@ $('quit').addEventListener('click', () => {
 });
 $('pause').addEventListener('click', () => pause());
 
-let pendingStart = false;
+let goalAt = 0; // when to choose the next beacon to point at
 let runId = 0; // bumps every start/menu so a stale game-over timer can't fire into the next game
 function start() {
   audio.unlock();
   if (save.music) audio.startMusic();
-  if (!save.seenHow) { pendingStart = true; show('how'); return; }
   endTraining();
   runId++;
   game = newGame(mode, true);
@@ -402,6 +440,7 @@ function start() {
   renderer.camX = game.you!.x; renderer.camY = game.you!.y; renderer.zoom = 1;
   spectate = null; state = 'play'; runStart = game.time; runBest = 0; runOver = false;
   topToastShown = false; milestones = new Set();
+  goalAt = 0; renderer.goal = null; startGuide();
   runLoop = 0; runPickups = 0; lifeStart = game.time; runSurvive = 0; runDone = []; runAch = []; tyrantKills = 0; ensureDay();
   blitzEnd = game.time + BLITZ_SECS; respawnAt = -1; deaths = 0; killTimes = []; slowmo = 0;
   won = false; reviveUsed = false; reviveAt = -1; reviveOffer = false; $('respawn').classList.remove('offer');
@@ -458,7 +497,7 @@ function endRun() {
   if (!reviveOffer) return;
   reviveOffer = false;
   const r = $('respawn'); r.hidden = true; r.classList.remove('offer');
-  runOver = true; deathAt = game.time;
+  runOver = true; deathAt = game.time; endGuide();
   gameOver(reviveCause);
 }
 function pause() { if (state !== 'play' || reviveOffer) return; state = 'paused'; show('paused'); }
@@ -568,6 +607,12 @@ function paintHud() {
     if (you.alive && !top.includes(you)) html += `<div class="sep"></div>${row(you, pos)}`;
   }
   $('board').innerHTML = html;
+  const bh = BEACONS.map(k => {
+    const b = game.beacons.find(x => x.kind === k); if (!b) return '';
+    const o = b.owner >= 0 ? game.players[b.owner] : null, look = BEACON_LOOK[k];
+    return `<span class="${o === you ? 'mine' : o ? 'held' : ''}" style="${o ? `border-color:${o.color};color:${o.color}` : ''}" title="${look.name}: ${look.does}">${look.icon}</span>`;
+  }).join('');
+  if ($('beacons').innerHTML !== bh) $('beacons').innerHTML = bh;
 }
 function esc(s: string) { return s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`); }
 function row(p: Player, i: number) {
@@ -603,6 +648,7 @@ function handleEvents() {
         if (e.cells.length) audio.sfxCapture(e.cells.length);
         runLoop = Math.max(runLoop, e.cells.length);
         if (training && e.cells.length) training.captured = true;
+        if (e.cells.length) looped = true;
         const gain = (e.cells.length / game.total) * 100;
         if (gain >= 1.5) toast(`+${gain.toFixed(1)}%`, p.hue);
       }
@@ -663,6 +709,22 @@ function handleEvents() {
         } else toast(by === t ? '👑 The Tyrant crashed out!' : `👑 ${by.name} took down the Tyrant!`, 45);
         if (game.bossPhase === 2) feed(`👑 It will be back when you hold ${game.opts.boss!.again}%.`);
       }
+    } else if (e.type === 'beacon') {
+      const look = BEACON_LOOK[e.kind];
+      if (state === 'menu') continue;
+      renderer.burst(e.x, e.y, look.hue, 26, 5, 75);
+      if (!you || state !== 'play') continue;
+      if (e.id === you.id) {
+        beaconGot = true; audio.sfxPower('guard');
+        toast(`${look.icon} ${look.name}: ${look.does}`, look.hue);
+        if (game.beacons.every(b => game.owner[b.cell] === you.id)) award('beacons4');
+      } else if (e.from === you.id && you.alive) {
+        toast(`${look.icon} ${look.name} lost${e.id >= 0 ? ` to ${game.players[e.id].name}` : ''}!`, 0); audio.sfxDanger();
+      }
+    } else if (e.type === 'spoils') {
+      const p = game.players[e.id];
+      renderer.onCapture(e.cells, p.hue, game.time);
+      if (p === you && state === 'play') toast(`⚔️ +${((e.cells.length / game.total) * 100).toFixed(1)}% taken!`, 28);
     } else if (e.type === 'revolt') {
       if (state === 'menu') continue;
       toast('⚠ Last stand! Rebels rise from your land', 0); audio.sfxDanger();
@@ -692,7 +754,7 @@ function checkChallenges() {
 
 function gameOver(cause: string) {
   if (state !== 'play' && state !== 'paused') return;
-  state = 'over'; touchId = null; stick.hidden = true;
+  state = 'over'; endGuide(); touchId = null; stick.hidden = true;
   const you = game.you!;
   const blitz = timed(), teams = kind === 'teams';
   const mineNow = you.alive ? game.pct(you) : 0;
@@ -807,6 +869,15 @@ function frame(now: number) {
     }
   }
   renderer.threats = threats.slice(0, 3);
+  // Point to the nearest beacon until you hold one.
+  if (now > goalAt) {
+    goalAt = now + 500; renderer.goal = null;
+    if (you?.alive && state === 'play' && !training && !game.beacons.some(b => b.owner === you.id)) {
+      let bd = Infinity;
+      for (const b of game.beacons) { const d = Math.hypot(b.x - you.x, b.y - you.y); if (d < bd) { bd = d; renderer.goal = b; } }
+    }
+  }
+  stepGuide();
   const ty = game.tyrant;
   renderer.bossId = ty?.alive && state !== 'menu' ? ty.id : null;
   const bb = $('bossbar'), bh = ty?.alive && state !== 'menu' && ty.boss ? `👑 Tyrant <span>${'♥'.repeat(ty.boss.hearts)}<i>${'♥'.repeat(Math.max(0, ty.boss.max - ty.boss.hearts))}</i></span>${game.shielded(ty) ? ' <em>shielded</em>' : ''}` : '';

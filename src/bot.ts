@@ -140,19 +140,22 @@ export function botThink(game: Game, p: Player, dt: number) {
     const len2 = (lo + game.rng() * (hi - lo)) * 1.6;
     // Head for open ground (neutral or enemy land, no walls, no nearby rivals), then turn to the roomier side.
     let h0 = p.heading, best = -Infinity;
+    const bc = nearBeacon(game, p, 15);
+    const bh = bc && game.rng() < 0.4 ? Math.atan2(bc.y - p.y, bc.x - p.x) : null; // sometimes a trip is for a beacon
     for (const dh of [0, 0.5, -0.5, 1, -1]) {
       const sc = openness(game, p, p.heading + dh, len1) - Math.abs(dh) * 1.5 + game.rng();
       if (sc > best) { best = sc; h0 = p.heading + dh; }
     }
     const left = openness(game, p, h0 - Math.PI / 2, len2), right = openness(game, p, h0 + Math.PI / 2, len2);
     b.turnSide = left === right ? (game.rng() < 0.5 ? 1 : -1) : right > left ? 1 : -1;
+    if (bh !== null) h0 = bh;
     b.legs = [{ h: h0, len: len1 }, { h: h0 + b.turnSide * Math.PI / 2, len: len2 }];
     b.legDone = 0;
   }
 
   if (b.state === 'out') {
     const leg = b.legs[0];
-    const k = nearPickup(game, p, 3);
+    const k = nearPickup(game, p, 3) ?? nearBeacon(game, p, 4);
     if (!leg) b.state = 'return';
     else if (k) b.desired = Math.atan2(k.y - p.y, k.x - p.x);
     else {
@@ -173,6 +176,18 @@ export function botThink(game: Game, p: Player, dt: number) {
 function nearPickup(game: Game, p: Player, range: number) {
   let best = null, bd = range;
   for (const k of game.pickups) { const d = Math.hypot(k.x - p.x, k.y - p.y); if (d < bd) { bd = d; best = k; } }
+  return best;
+}
+
+/** The closest beacon within `range` that this bot doesn't hold and hasn't already drawn over. */
+function nearBeacon(game: Game, p: Player, range: number) {
+  let best = null, bd = range;
+  for (const k of game.beacons) {
+    if (game.owner[k.cell] === p.id || game.trailOf[k.cell] === p.id) continue;
+    const o = game.owner[k.cell];
+    if (o >= 0 && game.ally(game.players[o], p)) continue;
+    const d = Math.hypot(k.x - p.x, k.y - p.y); if (d < bd) { bd = d; best = k; }
+  }
   return best;
 }
 

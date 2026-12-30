@@ -56,6 +56,12 @@ describe('deaths', () => {
     expect(g.you!.land).toBe(0);
   });
 
+  it('a brand-new player\'s first loop forgives crossing their own trail', () => {
+    const g = solo(); placeAt(g, -6, 0); g.learning = true;
+    for (const [q, r] of [[-4, 0], [-3, 0], [-2, 0], [-1, 0], [0, 0], [0, 1], [-1, 2], [-2, 2], [-3, 2], [-3, 1], [-3, 0]]) walk(g, q, r);
+    expect(g.you!.alive).toBe(true);
+  });
+
   it('hitting another player\'s trail kills them and frees their land', () => {
     const g = new Game({ radius: 14, seed: 3, player: { name: 'You', hue: 0 }, bots: [{ name: 'B', hue: 200, personality: 'timid' }], respawn: false });
     const b = g.players[1];
@@ -357,5 +363,49 @@ describe('the Tyrant and the last stand', () => {
   });
   it('older games without an end-game never summon anything', () => {
     const { g, own } = big({ boss: null, revolt: null }); own(1); for (let i = 0; i < 300; i++) g.step(1 / 60); expect(g.tyrant).toBe(null); expect(g.revoltLeft).toBe(-1);
+  });
+});
+
+describe('beacons', () => {
+  const lit = (seed = 5, map = 'hive') => new Game({ radius: 31, seed, map: map as never, beacons: true, player: { name: 'You', hue: 0 }, bots: [{ name: 'B', hue: 200, personality: 'timid' }], respawn: false });
+  const own = (g: Game, kind: string, id: number) => { const b = g.beacons.find(x => x.kind === kind)!; g.setOwner(b.cell, id); return b; };
+
+  it('places all four on open ground, apart from each other, one near you, on every map', () => {
+    for (const map of ['hive', 'crater', 'petals', 'rift', 'atoll', 'comb', 'star', 'swirl', 'lanes', 'fins']) for (let s = 1; s <= 5; s++) {
+      const g = lit(s, map), y = g.you!;
+      expect(new Set(g.beacons.map(b => b.kind)).size, map).toBe(4);
+      for (const b of g.beacons) expect(g.owner[b.cell]).toBe(-1);
+      const d = g.beacons.map(b => Math.hypot(b.x - y.x, b.y - y.y)).sort((a, b) => a - b);
+      expect(d[0], map).toBeLessThan(17);
+      for (const a of g.beacons) for (const b of g.beacons) if (a !== b) expect(Math.hypot(a.x - b.x, a.y - b.y), map).toBeGreaterThan(9);
+    }
+  });
+  it('a game without beacons has none and plays as before', () => { expect(solo().beacons.length).toBe(0); });
+  it('holding Wind makes you faster, and losing it takes that away', () => {
+    const run = (held: boolean) => { const g = lit(); if (held) own(g, 'wind', 0); const y = g.you!; y.x = y.y = 0; y.heading = 0; g.move(y, 0.1); return y.x; };
+    expect(run(true) / run(false)).toBeCloseTo(1.12, 3);
+  });
+  it('Bloom grows open land only, one hex at a time', () => {
+    const g = lit(); const bot = g.players[1]; bot.brain = null; bot.x = 0; const was = bot.land;
+    for (const c of g.g.cells) if (g.owner[c] === -1 && Math.hypot(g.g.cx[c] - g.beacons.find(b => b.kind === 'bloom')!.x, g.g.cy[c] - g.beacons.find(b => b.kind === 'bloom')!.y) < 2) g.setOwner(c, 0);
+    const before = g.you!.land; g.opts.shield = 1e9; g.you!.target = null;
+    for (let i = 0; i < 60 * 6; i++) { g.you!.x = g.g.cx[g.you!.cell]; g.you!.y = g.g.cy[g.you!.cell]; (g as unknown as { stepBeacons(): void }).stepBeacons(); g.time += 1 / 60; }
+    expect(g.you!.land - before).toBeGreaterThanOrEqual(5); expect(g.you!.land - before).toBeLessThanOrEqual(6);
+    expect(bot.land).toBe(was);
+  });
+  it('Ward shields the first two seconds of a trail, then stops', () => {
+    const g = lit(), y = g.you!; own(g, 'ward', 0); g.time = 100;
+    expect(g.shielded(y)).toBe(false);
+    y.trail = [g.g.cells[0]]; y.leftAt = 100;
+    expect(g.shielded(y)).toBe(true); g.time = 102.1; expect(g.shielded(y)).toBe(false);
+  });
+  it('Blade hands over half the land of a rival you cut', () => {
+    const g = lit(), y = g.you!, b = g.players[1]; own(g, 'blade', 0); const mine = y.land, theirs = b.land;
+    g.kill(b, y, 'cut');
+    expect(y.land).toBe(mine + Math.ceil(theirs / 2));
+  });
+  it('tells the game when a beacon changes hands', () => {
+    const g = lit(); const b = own(g, 'wind', 0); g.step(1 / 60);
+    const e = g.events.find(x => x.type === 'beacon'); expect(e).toMatchObject({ kind: 'wind', id: 0, from: -1 }); expect(b.owner).toBe(0);
   });
 });

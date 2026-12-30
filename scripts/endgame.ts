@@ -18,7 +18,7 @@ let wins = 0, near = 0; const bossKills: number[] = []; const why: string[] = []
 for (let s = 1; s <= runs; s++) {
   const kinds = m.mix.flatMap(([k, n]) => Array(n).fill(k)) as Personality[];
   const bots: BotSpec[] = kinds.map((personality, i) => ({ name: 'b' + i, hue: i * 24, personality }));
-  const g = new Game({ seed: s * 7919, radius: m.radius, map: map as never, bots, powerups: true, botSpeed: m.speed * D.speed, botThink: m.think * D.think, huntYou: Math.min(1, m.huntYou * D.hunt), youGrace: m.grace * D.grace, shield: Math.round(m.shield * D.grace), caution: D.caution, player: { name: 'You', hue: 0 }, ...(process.env.NEW ? JSON.parse(process.env.NEW) : {}) });
+  const g = new Game({ seed: s * 7919, radius: m.radius, map: map as never, bots, powerups: true, beacons: !process.env.NOBEACONS, botSpeed: m.speed * D.speed, botThink: m.think * D.think, huntYou: Math.min(1, m.huntYou * D.hunt), youGrace: m.grace * D.grace, shield: Math.round(m.shield * D.grace), caution: D.caution, player: { name: 'You', hue: 0 }, ...(process.env.NEW ? JSON.parse(process.env.NEW) : {}) });
   g.setSpareNames(kinds.map((personality, i) => ({ name: 's' + i, hue: i * 24, personality })));
   const y = g.you!, ex = makeExpert();
   if (startPct) { // hand the player a strong position: the middle of the map, as a good human would have by now

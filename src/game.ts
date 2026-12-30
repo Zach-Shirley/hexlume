@@ -33,6 +33,7 @@ export interface Player {
   bornAt: number;
   boostUntil: number; // power-up timers (game seconds)
   shieldUntil: number;
+  leftAt: number; // when the current trail started
   respawnAt: number;
   brain: BotBrain | null;
   boss: Boss | null; // the Tyrant: has hearts, and never respawns on its own
@@ -47,11 +48,21 @@ export type GameEvent =
   | { type: 'death'; id: number; cells: number[]; x: number; y: number }
   | { type: 'pickup'; id: number; kind: PowerKind; x: number; y: number }
   | { type: 'boss'; what: 'arrive' | 'hit' | 'down' | 'rage'; id: number; by: number; hearts: number }
-  | { type: 'revolt' };
+  | { type: 'revolt' }
+  | { type: 'beacon'; kind: BeaconKind; id: number; from: number; x: number; y: number }
+  | { type: 'spoils'; id: number; cells: number[] };
 
 export type PowerKind = 'boost' | 'guard' | 'burst';
 export interface Pickup { kind: PowerKind; x: number; y: number; cell: number; born: number }
 export const POWER_TIME = { boost: 4, guard: 6 };
+
+/** Beacons: four fixed sites. Whoever owns the hex a beacon stands on has its power for as long as they hold it. */
+export type BeaconKind = 'wind' | 'bloom' | 'ward' | 'blade';
+export const BEACONS: BeaconKind[] = ['wind', 'bloom', 'ward', 'blade'];
+export interface Beacon { kind: BeaconKind; x: number; y: number; cell: number; owner: number }
+export const WIND = 1.12; // speed multiplier
+export const BLOOM_EVERY = 1.2; // seconds for each hex the land grows by itself
+export const WARD_TIME = 2; // seconds a trail stays safe after leaving home
 
 export interface BotSpec { name: string; hue: number; personality: Personality; team?: number }
 
@@ -68,6 +79,7 @@ export interface GameOptions {
   youGrace?: number; // seconds after spawning before bots will hunt the human
   shield?: number; // seconds after spawning when the human's trail can't be cut
   powerups?: boolean;
+  beacons?: boolean;
   caution?: number; // multiplies every bot's caution (difficulty)
   pickupCap?: number; // how many power-ups to keep lying around (default scales with player count)
   turnYou?: number; // radians per second for the human (default TURN_YOU)
@@ -100,6 +112,7 @@ export class Game {
   rng: () => number;
   opts: GameOptions;
   you: Player | null = null;
+  learning = false; // a brand-new player's first loop: crossing their own trail is forgiven
   private spareNames: BotSpec[] = [];
 
   constructor(opts: GameOptions) {
@@ -112,17 +125,20 @@ export class Game {
       this.you = this.addPlayer(opts.player.name, opts.player.hue, false, null, opts.player.team ?? -1);
     }
     for (const b of opts.bots) this.addPlayer(b.name, b.hue, true, b.personality, b.team ?? -1);
+    if (opts.beacons) this.placeBeacons();
   }
 
   /** A freshly spawned human's trail is safe for a few seconds. */
   /** Teammates can't hurt or rob each other. */
   ally(a: Player, b: Player) { return a !== b && a.team >= 0 && a.team === b.team; }
 
-  shielded(p: Player) { return (!p.isBot && this.time - p.bornAt < (this.opts.shield ?? 0)) || this.time < p.shieldUntil; }
+  shielded(p: Player) { return (!p.isBot && this.time - p.bornAt < (this.opts.shield ?? 0)) || this.time < p.shieldUntil || this.wardLeft(p) > 0; }
+  /** The Ward beacon keeps a fresh trail safe for its first moments. */
+  private wardLeft(p: Player) { return p.trail.length && this.beacons.length && this.holds(p, 'ward') ? p.leftAt + WARD_TIME - this.time : 0; }
   /** A bot that dropped in mid-game can't pop anyone for its first few seconds. */
   harmless(p: Player) { return p.isBot && p.bornAt > 0 && this.time - p.bornAt < BOT_GRACE; }
   /** Seconds of shield left, from spawning or a Guard. */
-  shieldLeft(p: Player) { return Math.max(0, p.shieldUntil - this.time, p.isBot ? 0 : p.bornAt + (this.opts.shield ?? 0) - this.time); }
+  shieldLeft(p: Player) { return Math.max(0, this.wardLeft(p), p.shieldUntil - this.time, p.isBot ? 0 : p.bornAt + (this.opts.shield ?? 0) - this.time); }
   boosted(p: Player) { return this.time < p.boostUntil; }
 
   get total() { return this.g.cells.length; }
@@ -133,12 +149,66 @@ export class Game {
       id: this.players.length, name, hue, color: hsl(hue), isBot, team, alive: false,
       skin: isBot ? Math.floor(this.rng() * 5) : this.opts.player?.skin ?? 0,
       x: 0, y: 0, heading: 0, target: null, speedMul: isBot ? this.opts.botSpeed ?? 0.96 : 1,
-      cell: -1, trail: [], path: [], land: 0, kills: 0, bestPct: 0, bornAt: 0, respawnAt: 0, boostUntil: 0, shieldUntil: 0,
+      cell: -1, trail: [], path: [], land: 0, kills: 0, bestPct: 0, bornAt: 0, respawnAt: 0, boostUntil: 0, shieldUntil: 0, leftAt: 0,
       brain: personality ? makeBrain(personality, this.rng) : null, boss: null, rooted: false,
     };
     this.players.push(p);
     this.spawn(p, !isBot);
     return p;
+  }
+
+  // ---------- beacons ----------
+  beacons: Beacon[] = [];
+  private bloomAt = 0;
+  holds(p: Player, kind: BeaconKind) { return this.beacons.some(b => b.kind === kind && this.owner[b.cell] === p.id); }
+
+  /** Spread the four beacons out on open ground, with one a short trip from the human's start. */
+  private placeBeacons() {
+    const g = this.g, y = this.you, kinds = BEACONS.slice();
+    for (let i = kinds.length - 1; i > 0; i--) { const j = Math.floor(this.rng() * (i + 1)); [kinds[i], kinds[j]] = [kinds[j], kinds[i]]; }
+    for (const kind of kinds) {
+      let best = -1, bs = -Infinity;
+      const first = !this.beacons.length && !!y;
+      for (let t = 0; t < 160; t++) {
+        const c = g.cells[Math.floor(this.rng() * g.cells.length)];
+        if (this.owner[c] !== -1 || disk(g, c, 2).length < 19) continue; // not on anyone's land, a rim or a pit
+        let s = this.rng() * 3;
+        if (first) s -= Math.abs(Math.hypot(g.cx[c] - y!.x, g.cy[c] - y!.y) - 11) * 3;
+        else s -= Math.max(0, Math.hypot(g.cx[c], g.cy[c]) - g.R * 1.1);
+        for (const b of this.beacons) s -= Math.max(0, g.R * 0.95 - Math.hypot(b.x - g.cx[c], b.y - g.cy[c])) * 2;
+        for (const p of this.players) if (p.alive && !(first && p === y)) s -= Math.max(0, 8 - Math.hypot(p.x - g.cx[c], p.y - g.cy[c])) * 2;
+        if (s > bs) { bs = s; best = c; }
+      }
+      if (best >= 0) this.beacons.push({ kind, x: g.cx[best], y: g.cy[best], cell: best, owner: -1 });
+    }
+  }
+
+  private stepBeacons() {
+    for (const b of this.beacons) {
+      const o = this.owner[b.cell];
+      if (o === b.owner) continue;
+      this.events.push({ type: 'beacon', kind: b.kind, id: o, from: b.owner, x: b.x, y: b.y });
+      b.owner = o;
+    }
+    if (this.time < this.bloomAt) return;
+    this.bloomAt = this.time + BLOOM_EVERY;
+    const b = this.beacons.find(k => k.kind === 'bloom'), p = b && b.owner >= 0 ? this.players[b.owner] : null;
+    if (p?.alive) this.bloom(p, b!);
+  }
+
+  /** The Bloom beacon: its holder's land grows by one open hex, nearest the beacon first. It never takes land from anyone. */
+  private bloom(p: Player, b: Beacon) {
+    const g = this.g;
+    let best = -1, bd = Infinity;
+    for (const c of g.cells) {
+      if (this.owner[c] !== -1 || this.trailOf[c] !== -1) continue;
+      const d = Math.hypot(g.cx[c] - b.x, g.cy[c] - b.y);
+      if (d >= bd) continue;
+      let touch = false;
+      for (let k = 0; k < 6 && !touch; k++) { const n = g.nbr[c * 6 + k]; touch = n >= 0 && this.owner[n] === p.id; }
+      if (touch) { bd = d; best = c; }
+    }
+    if (best >= 0) this.setOwner(best, p.id);
   }
 
   // ---------- the end-game: the Tyrant and the last stand ----------
@@ -201,7 +271,7 @@ export class Game {
       t = this.tyrant = {
         id: this.players.length, name: 'Tyrant', hue: 45, color: hsl(45), isBot: true, team: -1, alive: false, skin: -1,
         x: 0, y: 0, heading: 0, target: null, speedMul: 1, cell: -1, trail: [], path: [], land: 0, kills: 0, bestPct: 0,
-        bornAt: 0, respawnAt: Infinity, boostUntil: 0, shieldUntil: 0, brain: makeBrain('hunter', this.rng), boss: null, rooted: false,
+        bornAt: 0, respawnAt: Infinity, boostUntil: 0, shieldUntil: 0, leftAt: 0, brain: makeBrain('hunter', this.rng), boss: null, rooted: false,
       };
       this.players.push(t);
     }
@@ -305,6 +375,7 @@ export class Game {
     }
     if (this.opts.boss || this.opts.revolt) this.stepEndgame();
     if (this.opts.powerups) this.stepPickups();
+    if (this.beacons.length) this.stepBeacons();
     for (const p of this.players) if (p.alive) p.bestPct = Math.max(p.bestPct, this.pct(p));
   }
 
@@ -345,7 +416,7 @@ export class Game {
       const m = (p.isBot ? TURN : this.opts.turnYou ?? TURN_YOU) * dt;
       p.heading += Math.max(-m, Math.min(m, d));
     }
-    const dist = SPEED * p.speedMul * (this.boosted(p) ? 1.45 : 1) * dt;
+    const dist = SPEED * p.speedMul * (this.boosted(p) ? 1.45 : 1) * (this.beacons.length && this.holds(p, 'wind') ? WIND : 1) * dt;
     let nx = p.x + Math.cos(p.heading) * dist, ny = p.y + Math.sin(p.heading) * dist;
     if (cellAt(g, nx, ny) < 0) {
       // Slide along the edge of the world, never more than 90 degrees off course: a slide that turned back
@@ -374,7 +445,7 @@ export class Game {
     if (t >= 0) {
       if (t === p.id) {
         const pos = p.trail.lastIndexOf(c);
-        if (pos < p.trail.length - (p.isBot ? SAFE_TAIL : SAFE_TAIL_YOU)) { this.kill(p, p, 'self'); return; }
+        if (pos < p.trail.length - (p.isBot ? SAFE_TAIL : SAFE_TAIL_YOU) && !(this.learning && !p.isBot)) { this.kill(p, p, 'self'); return; }
       } else if (!this.harmless(p) && !this.shielded(this.players[t]) && !this.ally(this.players[t], p)) {
         this.kill(this.players[t], p, 'cut');
       }
@@ -393,7 +464,7 @@ export class Game {
     if (this.owner[c] === p.id) {
       if (p.trail.length) this.capture(p);
     } else if (this.trailOf[c] !== p.id) {
-      if (!p.trail.length) p.path = [];
+      if (!p.trail.length) { p.path = []; p.leftAt = this.time; }
       const other = this.trailOf[c];
       if (other >= 0 && other !== p.id) {
         // Someone else's trail that survived us crossing it (a teammate's, or one under a shield) stays theirs;
@@ -457,6 +528,13 @@ export class Game {
     victim.trail = []; victim.path = [];
     const freed: number[] = [];
     for (const c of this.g.cells) if (this.owner[c] === victim.id) { this.setOwner(c, -1); freed.push(c); }
+    if (killer !== victim && killer.alive && freed.length && this.beacons.length && this.holds(killer, 'blade')) {
+      // The Blade beacon: the half of their land nearest the cut is yours.
+      const far = (c: number) => Math.hypot(this.g.cx[c] - killer.x, this.g.cy[c] - killer.y);
+      const won = freed.filter(c => this.trailOf[c] === -1).sort((a, b2) => far(a) - far(b2)).slice(0, Math.ceil(freed.length / 2));
+      for (const c of won) this.setOwner(c, killer.id);
+      this.events.push({ type: 'spoils', id: killer.id, cells: won });
+    }
     victim.respawnAt = this.time + 2.5 + this.rng() * 2;
     if (killer !== victim) killer.kills++;
     if (b) {

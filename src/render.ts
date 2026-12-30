@@ -1,5 +1,5 @@
 // Canvas drawing: the hex field, glowing land, trails, players and particles.
-import type { Game, Player } from './game';
+import type { Game, Player, BeaconKind } from './game';
 import { SQRT3 } from './hex';
 import { LandTiles } from './tiles';
 
@@ -16,6 +16,7 @@ export class Renderer {
   danger = 0; // 0..1, red edge pulse when a rival is near your trail
   threats: number[] = []; // rivals closing on your trail: marked on screen, or by an edge arrow when off screen
   pointAt: number | null = null; // a player to point a gold guide arrow at (training)
+  goal: { x: number; y: number; kind: BeaconKind } | null = null; // the beacon to point at when it's off screen
   bossId: number | null = null; // the Tyrant, marked when it's off screen
   mini: HTMLCanvasElement; miniCtx: CanvasRenderingContext2D; miniAt = -1; miniImg: ImageData; miniDrawn = -1;
   land: LandTiles;
@@ -165,6 +166,11 @@ export class Renderer {
       ctx.beginPath(); ctx.arc(q.x, q.y, q.size * (0.5 + a * 0.5), 0, Math.PI * 2); ctx.fill();
     }
 
+    // Beacons: a tall light on a hex pad, in its holder's colour
+    for (const b of game.beacons) {
+      if (b.x < minX || b.x > maxX || b.y < minY - 2 || b.y > maxY + 2) continue;
+      drawBeacon(ctx, b.kind, b.x, b.y, now, b.owner >= 0 ? game.players[b.owner].hue : null);
+    }
     // Power-ups: a floating token per kind
     for (const k of game.pickups) {
       if (k.x < minX || k.x > maxX || k.y < minY || k.y > maxY) continue;
@@ -202,8 +208,7 @@ export class Renderer {
       ctx.lineTo(x + Math.cos(p.heading - 0.5) * r * 1.08, y + Math.sin(p.heading - 0.5) * r * 1.08);
       ctx.closePath(); ctx.fill();
       if (game.shielded(p)) {
-        const left = (game.opts.shield ?? 0) - (game.time - p.bornAt);
-        const blink = left < 2 ? (Math.sin(now * 20) > 0 ? 1 : 0.2) : 1;
+        const blink = game.shieldLeft(p) < 1 ? (Math.sin(now * 20) > 0 ? 1 : 0.2) : 1;
         ctx.strokeStyle = `hsla(${p.hue} 100% 85% / ${0.55 * blink})`; ctx.lineWidth = 0.1;
         ctx.setLineDash([0.35, 0.25]); ctx.lineDashOffset = -now * 1.5;
         ctx.beginPath(); ctx.arc(x, y, r + 0.55, 0, Math.PI * 2); ctx.stroke();
@@ -235,6 +240,7 @@ export class Renderer {
     for (const id of this.threats) this.marker(pos.get(id), now, 355, true, sx, sy);
     if (this.pointAt !== null && game.players[this.pointAt]?.alive) this.marker(pos.get(this.pointAt), now, 48, false, sx, sy);
     if (this.bossId !== null && !this.threats.includes(this.bossId)) this.marker(pos.get(this.bossId), now, 45, false, sx, sy);
+    if (this.goal) this.goalArrow(this.goal, now);
     if (this.danger > 0.01) {
       const a = this.danger * (0.35 + 0.25 * Math.sin(now * 14));
       const dg = ctx.createRadialGradient(this.w / 2, this.h / 2, Math.min(this.w, this.h) * 0.3, this.w / 2, this.h / 2, Math.max(this.w, this.h) * 0.72);
@@ -264,6 +270,22 @@ export class Renderer {
     ctx.shadowColor = col(0.9); ctx.shadowBlur = 14;
     ctx.fillStyle = col(0.9);
     ctx.beginPath(); ctx.moveTo(r, 0); ctx.lineTo(-r * 0.7, r * 0.75); ctx.lineTo(-r * 0.35, 0); ctx.lineTo(-r * 0.7, -r * 0.75); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+
+  /** A beacon that's off screen gets a small badge on the screen edge, pointing the way. */
+  private goalArrow(b: { x: number; y: number; kind: BeaconKind }, now: number) {
+    const { ctx } = this, [px, py] = this.toScreen(b.x, b.y), cx = this.w / 2, cy = this.h / 2, dx = px - cx, dy = py - cy;
+    if (Math.abs(dx) < cx - 20 && Math.abs(dy) < cy - 20) return;
+    const a = Math.atan2(dy, dx), R = Math.min(cx, cy) * 0.62, ex = cx + Math.cos(a) * R, ey = cy + Math.sin(a) * R, hue = BEACON_LOOK[b.kind].hue;
+    ctx.save(); ctx.globalAlpha = 0.75 + 0.2 * Math.sin(now * 4);
+    ctx.fillStyle = `hsl(${hue} 60% 16%)`; ctx.strokeStyle = `hsl(${hue} 100% 68%)`; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(ex, ey, 15, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = `hsl(${hue} 100% 68%)`; ctx.beginPath();
+    ctx.moveTo(ex + Math.cos(a) * 27, ey + Math.sin(a) * 27);
+    ctx.lineTo(ex + Math.cos(a + 0.42) * 18, ey + Math.sin(a + 0.42) * 18); ctx.lineTo(ex + Math.cos(a - 0.42) * 18, ey + Math.sin(a - 0.42) * 18); ctx.fill();
+    ctx.font = '15px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
+    ctx.fillText(BEACON_LOOK[b.kind].icon, ex, ey + 1);
     ctx.restore();
   }
 
@@ -312,6 +334,11 @@ export class Renderer {
     t.strokeStyle = 'rgba(255,90,120,0.45)'; t.lineWidth = 1.5; t.stroke();
     t.clip();
     t.drawImage(this.mini, 0, 0, S, S);
+    for (const b of game.beacons) {
+      const k = S / ((g.R + 1) * SQRT3 * 2), x = S / 2 + b.x * k, y = S / 2 + b.y * k, r = 5;
+      t.fillStyle = `hsl(${BEACON_LOOK[b.kind].hue} 100% 70%)`; t.strokeStyle = '#000'; t.lineWidth = 2;
+      t.beginPath(); t.moveTo(x, y - r); t.lineTo(x + r, y); t.lineTo(x, y + r); t.lineTo(x - r, y); t.closePath(); t.stroke(); t.fill();
+    }
     if (focus && focus.alive) {
       const k = S / ((g.R + 1) * SQRT3 * 2);
       t.fillStyle = '#fff';
@@ -431,6 +458,33 @@ export function drawOrb(ctx: CanvasRenderingContext2D, skin: number, hue: number
       ctx.beginPath(); ctx.arc(x + Math.cos(a) * r * 1.6, y + Math.sin(a) * r * 0.9, r * 0.22, 0, Math.PI * 2); ctx.fill();
     }
   }
+}
+
+export const BEACON_LOOK: Record<BeaconKind, { hue: number; icon: string; name: string; does: string }> = {
+  wind: { hue: 200, icon: '💨', name: 'Wind', does: 'you fly faster' },
+  bloom: { hue: 120, icon: '🌱', name: 'Bloom', does: 'your land grows by itself' },
+  ward: { hue: 270, icon: '🛡️', name: 'Ward', does: 'each new trail starts shielded' },
+  blade: { hue: 28, icon: '⚔️', name: 'Blade', does: 'cut a rival, take half their land' },
+};
+
+/** A beacon: a hex pad with a turning ring and a column of light. Lit in its holder's colour once someone has it. */
+export function drawBeacon(ctx: CanvasRenderingContext2D, kind: BeaconKind, x: number, y: number, now: number, held: number | null) {
+  const own = BEACON_LOOK[kind].hue, hue = held ?? own, pulse = 0.5 + 0.5 * Math.sin(now * 2.4 + x);
+  const hex = (r: number, rot = 0) => { ctx.beginPath(); for (let k = 0; k < 6; k++) { const a = rot + Math.PI / 6 + (k * Math.PI) / 3; k ? ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r) : ctx.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r); } ctx.closePath(); };
+  const gl = ctx.createRadialGradient(x, y, 0, x, y, 3.2);
+  gl.addColorStop(0, `hsla(${own} 100% 65% / ${0.35 + pulse * 0.15})`); gl.addColorStop(1, `hsla(${own} 100% 55% / 0)`);
+  ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(x, y, 3.2, 0, Math.PI * 2); ctx.fill();
+  const beam = ctx.createLinearGradient(0, y, 0, y - 4.4);
+  beam.addColorStop(0, `hsla(${own} 100% 78% / 0.55)`); beam.addColorStop(1, `hsla(${own} 100% 70% / 0)`);
+  ctx.fillStyle = beam; ctx.beginPath(); ctx.moveTo(x - 0.65, y); ctx.lineTo(x + 0.65, y); ctx.lineTo(x + 0.95, y - 4.4); ctx.lineTo(x - 0.95, y - 4.4); ctx.closePath(); ctx.fill();
+  hex(1.35); ctx.fillStyle = `hsl(${own} 45% 13%)`; ctx.fill();
+  ctx.strokeStyle = `hsl(${hue} 100% 68%)`; ctx.lineWidth = 0.16; ctx.stroke();
+  hex(1.75 + pulse * 0.12, now * 0.5); ctx.strokeStyle = `hsla(${hue} 100% 75% / 0.6)`; ctx.lineWidth = 0.07; ctx.stroke();
+  // Drawn at a normal type size and scaled down: tiny canvas fonts are unreliable.
+  ctx.save(); ctx.translate(x, y); ctx.scale(0.05, 0.05);
+  ctx.font = '28px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
+  ctx.fillText(BEACON_LOOK[kind].icon, 0, 2);
+  ctx.restore();
 }
 
 export const POWER_LOOK = {

@@ -16,6 +16,7 @@ export const ACHS: Ach[] = [
   { id: 'expert3', name: 'Iron Nerve', text: 'Stay alive 3 minutes against Expert bots' },
   { id: 'blitz-hard', name: 'Blitz Champion', text: 'Win a Blitz round on Hard or Expert' },
   { id: 'teams-frenzy', name: 'Captain', text: 'Win a Teams round in Frenzy' },
+  { id: 'beacons4', name: 'Lightkeeper', text: 'Hold all four beacons at once' },
   { id: 'daily10', name: 'Regular', text: 'Finish 10 daily challenges' },
 ];
 export const PRISM_AT = 8; // achievements needed for the Prism orb
