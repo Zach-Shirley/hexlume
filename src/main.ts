@@ -190,7 +190,7 @@ let looped = false, beaconGot = false;
 const GUIDE: TStep[] = [
   STEPS[0],
   { ...STEPS[1], enter: () => { looped = false; }, done: () => looped },
-  { text: 'Fly over a beacon, then get home', sub: () => 'Hold its hex and its power is yours.', done: () => beaconGot },
+  { text: 'Fly over a beacon, then get home', sub: () => 'It glows. A round badge points the way.', done: () => beaconGot },
   { text: 'Touch a rival\'s trail to pop them', sub: () => 'And don\'t let them touch yours!', done: () => !!guide && game.time - guide.at > 6 },
 ];
 function startGuide() {
@@ -212,6 +212,7 @@ function paintGuide() {
   c.classList.remove('pop'); void c.offsetWidth; c.classList.add('pop');
 }
 function stepGuide() {
+  if (guide) $('coach').hidden = !game.you?.alive; // no hints over the revive card
   if (!guide || state !== 'play' || !game.you?.alive) return;
   const st = guide.list[guide.step];
   if (st === GUIDE[2] && game.time - guide.at > 45) beaconGot = true; // they've had the hint; don't leave it up all game
